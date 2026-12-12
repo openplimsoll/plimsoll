@@ -70,11 +70,19 @@
 # App to RECEIVE a push webhook for that repository, and no installation means no
 # delivery. Nothing is misconfigured on the Render side and autoDeploy was never off.
 #
-# FIX: install the Render GitHub App on the openplimsoll organisation and grant it
-# access to this repository. Render dashboard → the service → Settings → the repo
-# connection, or GitHub → Organization settings → GitHub Apps. Until then every
-# deploy is a manual one, which is how a fix sat unshipped for nine minutes and then
-# a whole day.
+# RESOLVED 2026-12-12. The Render App was installed on the openplimsoll
+# organisation and granted this repository:
+#
+#   $ gh api /orgs/openplimsoll/installations -q .total_count
+#   1        # app: render, repository_selection: all
+#
+# Kept rather than deleted because the symptom was genuinely confusing — a manual
+# sync succeeding while pushes did nothing looks like a Render fault, and it is
+# not. If auto-deploy ever stops again, check that count before anything else.
+#
+# The same thing will happen to any service wired to a repository that moves
+# between a user and an organisation. The Render account does not change; the
+# repository's owner does, and the installation does not follow it.
 services:
   # ── The application ────────────────────────────────────────────────────────────
   - type: web
