@@ -126,6 +126,37 @@ moved.
 
 ---
 
+### Reading observation trends
+
+`npm run trend` reads the append-only observation log without changing it.
+
+```bash
+npm run trend -- --source gpu-prices
+npm run trend -- --source gpu-prices --id rtx4090 --field median
+npm run trend -- --source gpu-prices --days 30
+npm run trend -- --source gpu-prices --json
+```
+
+The reader reports recorded movements, including the previous and new values,
+absolute and percentage changes, and whether the reading came from a live
+source or an offline fallback.
+
+Observation rows are change-only. When a digest confirms a source check but
+contains no observation for an entity, its last known value remains unchanged.
+A missing observation is not an unknown value. A missing digest, however,
+does not prove that the source was checked.
+
+Live and fallback readings are kept in separate histories. A fallback value
+must never be presented as evidence that upstream supplied that value on
+that date.
+
+The report also discloses `belowThreshold` counts from digests. These are
+changes the collector deliberately did not record individually, so the
+reported movement history is not a complete account of every small change.
+
+Use `--json` for machine-readable output. The command is read-only: it does
+not modify observation logs or source data.
+
 ## 4. How the paper moves
 
 The paper's tables are computed against **pinned** feed snapshots

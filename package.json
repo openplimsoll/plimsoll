@@ -23,6 +23,7 @@
     "paper:figures": "node scripts/paper-figures.mjs",
     "paper:drift": "node scripts/paper-drift.mjs",
     "observe": "node scripts/observe.mjs",
+    "trend": "node scripts/trend.mjs",
     "observe:check": "node scripts/check-observations.mjs",
     "report:kv": "node scripts/report-kv-wanted.mjs",
     "docs:methodology": "node scripts/make-methodology.mjs",
