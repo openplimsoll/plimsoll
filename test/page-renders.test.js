@@ -125,6 +125,42 @@ describe('the built app runs in a browser', { skip }, () => {
     }
   })
 
+  test('the research strip is on every page', async () => {
+    // The paper is the most durable artefact here and it used to be reachable only
+    // from a tab somebody had to think to click.
+    for (const tab of [null, 'Budget', 'The chain', 'Paper']) {
+      await browser.goto(`${BASE}/`)
+      if (tab) assert.ok(await browser.clickText(tab), `no "${tab}" tab`)
+      assert.ok(
+        await browser.evaluate(`!!document.querySelector('.research-bar a[href="/paper.pdf"]')`),
+        `the research strip vanished on ${tab || 'Estimate'}`
+      )
+    }
+    noErrors('checking the research strip across tabs')
+  })
+
+  test('the budget tab reconstructs everything from a shared link', async () => {
+    // The whole point of a shared budget: the person approving the spend gets the
+    // workload AND the constraints, not half of each.
+    await browser.goto(`${BASE}/?model=llama-70b&shape=batch&req=3000000&cap=0&mo=200000&hz=60`, 4000)
+    assert.ok(await browser.clickText('Budget', 2500), 'no Budget tab')
+    assert.ok(await browser.evaluate(`!!document.querySelector('.budgetview')`), 'budget view did not mount')
+
+    const values = await browser.evaluate(
+      `[...document.querySelectorAll('.bv-inputs input, .bv-inputs select')].map(e => e.value)`
+    )
+    assert.deepEqual(values, ['llama-70b', 'batch', '3000000', '0', '200000', '60'])
+
+    const verdict = await browser.evaluate(`document.querySelector('.bv-verdict p')?.innerText || ''`)
+    assert.ok(verdict.length > 40, 'the verdict is the deliverable and it is empty')
+    assert.doesNotMatch(verdict, /NaN|Infinity|undefined/)
+
+    const lines = await browser.evaluate(`document.querySelectorAll('.bv-chart polyline').length`)
+    assert.equal(lines, 3, 'own, rent and API should each have a cumulative line')
+
+    noErrors('rendering the budget tab from a shared link')
+  })
+
   test('the export buttons do not throw', async () => {
     // A click handler can throw long after the page has mounted, and nothing else
     // here would notice. Clipboard writes are denied in headless Chrome, which is

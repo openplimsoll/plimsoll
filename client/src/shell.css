@@ -1110,3 +1110,57 @@ main.app-main > footer,
     overflow-wrap: anywhere;
   }
 }
+
+/* The research strip, above the nav on every page.
+   The paper is the most durable artefact this project has and it was reachable
+   only from a tab somebody had to think to click. Deliberately quiet — a banner
+   that shouts gets dismissed, and this is meant to be noticed on the second look
+   rather than resented on the first. */
+.research-bar {
+  display: flex; align-items: center; gap: 14px;
+  padding: 7px 18px;
+  background: #16180f; color: #cfcdc0;
+  font-size: 13px; line-height: 1.4;
+  border-bottom: 1px solid #2a2d20;
+  flex-wrap: wrap;
+}
+.research-bar .rb-label {
+  flex: none;
+  font-size: 11px; letter-spacing: .1em; text-transform: uppercase;
+  color: #142333; background: #b9d194;
+  padding: 2px 8px; border-radius: 3px; font-weight: 650;
+}
+.research-bar .rb-text { flex: 1 1 320px; min-width: 0; }
+.research-bar .rb-text b { color: #f2f0e6; font-weight: 600; }
+.research-bar .rb-links { flex: none; display: flex; gap: 14px; }
+.research-bar a { color: #b9d194; text-decoration: none; border-bottom: 1px solid transparent; }
+.research-bar a:hover { border-bottom-color: #b9d194; }
+
+/* The budget page is a calm instrument, not a dense one: three questions and a
+   sentence back. Wider inputs, more air, no sliders. */
+.budgetview { display: flex; flex-direction: column; gap: 18px; }
+.bv-lede { max-width: 72ch; font-size: 15px; line-height: 1.6; }
+.bv-inputs { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 16px; }
+.bv-inputs label { display: flex; flex-direction: column; gap: 5px; font-size: 13px; }
+.bv-inputs label > span { font-weight: 600; }
+.bv-inputs input, .bv-inputs select { padding: 7px 9px; font-size: 14px; }
+.bv-inputs small { color: #8f8d81; font-size: 11px; }
+.bv-verdict h2 { margin-top: 0; }
+.bv-verdict p { max-width: 76ch; line-height: 1.6; }
+.bv-empty { max-width: 60ch; }
+.bv-chart { width: 100%; height: auto; }
+.bv-legend { display: flex; gap: 18px; font-size: 12px; color: #8f8d81; margin-top: 6px; }
+.bv-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; }
+.bv-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.bv-caveat { max-width: 72ch; }
+.budget-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.budget-table th, .budget-table td { text-align: left; padding: 7px 10px; border-bottom: 1px solid #2a2d20; }
+.budget-table tr.blocked { opacity: .62; }
+.budget-table .ok { color: #b9d194; }
+.budget-table .no { color: #f4a340; }
+.budget-table .pill.best {
+  margin-left: 8px; font-size: 10px; text-transform: uppercase; letter-spacing: .08em;
+  background: #b9d194; color: #142333; padding: 2px 6px; border-radius: 3px;
+}
+
+@media print { .research-bar { display: none; } }

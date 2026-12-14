@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import Decide from './Decide.jsx'
+import BudgetView from './BudgetView.jsx'
 import Chain from './Chain.jsx'
 import Paper from './Paper.jsx'
 import Subscribe from './Subscribe.jsx'
@@ -9,7 +10,7 @@ import Subscribe from './Subscribe.jsx'
 // Three destinations, mapping onto the three readers: the decider wants the
 // answer, the practitioner wants the mechanism, the sceptic wants the method.
 // Everything else became depth inside Estimate rather than a peer tab.
-const CALCULATORS = [['decide', 'Estimate']]
+const CALCULATORS = [['decide', 'Estimate'], ['budget', 'Budget']]
 const REFERENCE = [
   ['chain', 'The chain'],
   ['paper', 'Paper']
@@ -20,6 +21,7 @@ const TITLES = {
   // suppressed there — a slogan above an argument would just be noise.
   decide:    [null, null],
   paper:     [null, null],
+  budget:    ['What can this budget buy?', 'Owning hardware needs its money on day one. A monthly figure that divides a purchase by thirty-six months hides that, so this asks what you actually have.'],
   chain:     ['The serving chain', 'Ten blocks stand between a downloadable checkpoint and a token you can bill for. Exactly one of them is open.'],
 }
 
@@ -32,7 +34,7 @@ export default function App() {
   // reached the paper" is answerable.
   React.useEffect(() => {
     const path = view === 'decide' ? '/' : `/${view}`
-    const title = view === 'decide' ? 'Estimate' : view === 'chain' ? 'The chain' : 'Paper'
+    const title = { decide: 'Estimate', budget: 'Budget', chain: 'The chain', paper: 'Paper' }[view] || view
     window.goatcounter?.count?.({ path, title, event: false })
   }, [view])
   const [feed, setFeed] = useState(null)
@@ -57,6 +59,23 @@ export default function App() {
 
   return (
     <>
+      {/* Above everything, on every page. The paper is the most durable thing here
+          and it was reachable only from a tab somebody had to think to click. It is
+          free, it needs no address, and saying so is the point — a wall would
+          contradict the argument the document makes. */}
+      <div className="research-bar">
+        <span className="rb-label">Free research</span>
+        <span className="rb-text">
+          <b>From Free Weights to Reliable Tokens</b> — the ten layers between a
+          checkpoint and a billable token, with every figure sourced and dated.
+        </span>
+        <span className="rb-links">
+          <a href="/paper.pdf" target="_blank" rel="noopener noreferrer">Paper (PDF)</a>
+          <a href="/whitepaper.pdf" target="_blank" rel="noopener noreferrer">Whitepaper</a>
+          <a href="https://doi.org/10.5281/zenodo.24516238" target="_blank" rel="noopener noreferrer">Cite (DOI)</a>
+        </span>
+      </div>
+
       <div className="app-bar">
         <div className="app-brand">
           <span className="name">plimsoll</span>
@@ -84,6 +103,7 @@ export default function App() {
         {sub && <p className="app-sub">{sub}</p>}
 
       {view === 'decide' && <Decide onNavigate={setView} feed={feed} gpuFeed={gpuFeed} history={history} orInfo={orInfo} />}
+      {view === 'budget' && <BudgetView feed={feed} gpuFeed={gpuFeed} orInfo={orInfo} />}
       {view === 'chain' && <Chain feed={feed} servingPrecision={orInfo?.servingPrecision} />}
       {view === 'paper' && <Paper />}
 

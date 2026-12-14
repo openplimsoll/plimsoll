@@ -18,7 +18,6 @@ import HardwareDB from './HardwareDB.jsx'
 import Sovereign from './Sovereign.jsx'
 import Catalog from './Catalog.jsx'
 import Sources from './Sources.jsx'
-import Budget from './Budget.jsx'
 import { decodeEstimateSearch, encodeEstimateSearch } from './urlState.js'
 import { buildShareLinks } from './shareLinks.js'
 import { estimateSummary, estimateMarkdown } from './estimateExport.js'
@@ -578,20 +577,6 @@ export default function Decide({ onNavigate, feed, gpuFeed, history, orInfo }) {
     who wants the answer never sees these; a practitioner opens the one
     they need without leaving the page. */}
 <div className="folded">
-        <Budget
-            e={{
-              capex: own.capex,
-              ownMonthly: own.selfHostMonthly,
-              rentMonthly: rent.selfHostMonthly,
-              apiPer1M: e.apiPer1M,
-              ceilingPerDay: e.breakEvenExceedsCapacity ? null : e.fleetCeilingPerDay
-            }}
-            apiMonthly={e.apiMonthly}
-            modelLabel={model.label}
-            capitalNow={capitalNow} monthlyBudget={monthlyBudget} horizonMonths={horizonMonths}
-            setCapitalNow={setCapitalNow} setMonthlyBudget={setMonthlyBudget} setHorizonMonths={setHorizonMonths}
-          />
-
         <Disclosure
           id="advanced-assumptions"
           openSignal={revealed.hardware || 0}
