@@ -66,14 +66,30 @@ if (tps.length < 2) {
 
 // ---- 2. the batch-size term the model does not have -------------------------
 console.log('\n2. THE BATCH-SIZE SPAN THE MODEL IGNORES (§10)')
+// Same guard as section 1, for the same reason. With one operating point at a
+// degree, lo and hi are the same row and the span is 1.0x by construction — and a
+// 1.0x span printed under this heading reads as evidence that concurrency barely
+// matters, which is the opposite of §10's 11.0x finding, from a run that swept no
+// concurrency at all.
+let spanned = 0
 for (const tp of tps) {
   const at = ok.filter((r) => r.tp === tp).sort((a, b) => a.concurrency - b.concurrency)
+  if (at.length < 2) {
+    console.log(`   tp=${String(tp).padStart(2)}  only concurrency ${at[0].concurrency} was swept, so this run CANNOT speak to the span at this degree.`)
+    continue
+  }
+  spanned++
   const lo = at[0], hi = at[at.length - 1]
   console.log(`   tp=${String(tp).padStart(2)}  concurrency ${lo.concurrency} -> ${hi.concurrency}: ` +
     `${Math.round(lo.totalTokPerSec).toLocaleString()} -> ${Math.round(hi.totalTokPerSec).toLocaleString()} tok/s ` +
     `(${(hi.totalTokPerSec / lo.totalTokPerSec).toFixed(1)}x)`)
 }
-console.log('   -> the model has no concurrency term; every figure assumes the high end.')
+if (spanned) {
+  console.log('   -> the model has no concurrency term; every figure assumes the high end.')
+} else {
+  console.log('   -> no tensor-parallel degree swept more than one concurrency, so this run')
+  console.log('      says nothing about §10 either way. Re-run with --concurrency 1,8,32.')
+}
 
 // ---- 3. how wrong is the current fit? ---------------------------------------
 console.log('\n3. CURRENT MODEL vs MEASUREMENT')

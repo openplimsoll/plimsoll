@@ -73,6 +73,11 @@ export function buildTrends(runs, { id, field, days } = {}) {
   const latest = new Map()
 const movements = []
 const series = []
+// What the log actually contains, gathered before the --id and --field filters run.
+// A name that matches nothing empties the set before any comparison, and the caller
+// cannot otherwise tell that from a genuinely quiet period.
+const knownIds = new Set()
+const knownFields = new Set()
    const latestDate = runs.length
     ? Date.parse(runs[runs.length - 1].date)
     : Date.now()
@@ -86,9 +91,13 @@ const series = []
     const provenance = provenanceOf(run.digest)
 
     for (const observation of run.observations) {
+      const fields = numericFields(observation.v)
+
+      knownIds.add(observation.id)
+      for (const name of Object.keys(fields)) knownFields.add(name)
+
       if (id && observation.id !== id) continue
 
-      const fields = numericFields(observation.v)
       const selected = field
         ? { [field]: fields[field] }
         : fields
@@ -140,6 +149,8 @@ const series = []
     return {
     movements: recent,
     series,
+    knownIds: [...knownIds].sort(),
+    knownFields: [...knownFields].sort(),
     latest: Object.fromEntries(
       [...latest.entries()].map(([key, value]) => [key, value])
     )
@@ -194,6 +205,19 @@ try {
 }
 
 const report = buildTrends(runs, { id, field, days })
+
+// Absence of a key is not absence of movement. A mistyped --id or --field selects
+// nothing, and "No recorded movements in this window." then answers "did the H100
+// spot price move?" with an authoritative no about a series that was never read.
+if (id && !report.knownIds.includes(id)) {
+  console.error(`No observation with id "${id}" in ${source}. Known ids: ${report.knownIds.join(', ') || '(none)'}`)
+  process.exit(1)
+}
+
+if (field && !report.knownFields.includes(field)) {
+  console.error(`No numeric field named "${field}" in ${source}. Known fields: ${report.knownFields.join(', ') || '(none)'}`)
+  process.exit(1)
+}
 
 const suppressed = runs
   .filter((run) => run.digest.belowThreshold > 0)
