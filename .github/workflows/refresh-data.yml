@@ -10,6 +10,7 @@
 #   server/snapshot.json              the offline price fallback
 # Monthly, the 1st at 06:00 UTC, additionally:
 #   server/price-history.json         the dated price series, rebuilt from git history
+#   data/price-history.csv            its published export, which must move with it
 #
 # Deliberately NOT refreshed here: server/paper-prices.json and
 # server/paper-gpu-prices.json. Those pin the feeds the paper's tables are computed
@@ -34,6 +35,7 @@ on:
 
 permissions:
   contents: write
+  actions: write   # to dispatch CI on the commit this job pushes — see the last step
 
 jobs:
   refresh:
@@ -48,8 +50,49 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # Kept aside for the guard two steps down, which compares what the refresh
+      # produced against what it is about to overwrite.
+      - name: Keep the snapshot the refresh will replace
+        run: cp server/openrouter-snapshot.json /tmp/openrouter-snapshot-before.json
+
+      # throughput30m and latency30m are served only to an authenticated caller.
+      # Without the key this step still succeeds — it just writes null over both on
+      # every endpoint, which un-corrects §13 in the product rather than failing.
       - name: Refresh OpenRouter snapshot
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
         run: npm run refresh:openrouter
+
+      # A snapshot that lost a field it already had is a regression, not a refresh,
+      # and a missing key is only the likeliest cause. Compare coverage against the
+      # file being replaced and refuse the trade. The deeper guard belongs in
+      # server/refresh-openrouter.js, so that `npm run refresh:openrouter` refuses
+      # by itself off CI too; this is the half that lives here.
+      - name: Refuse a snapshot that strips throughput it already had
+        env:
+          BEFORE_SNAPSHOT: /tmp/openrouter-snapshot-before.json
+          AFTER_SNAPSHOT: server/openrouter-snapshot.json
+        run: |
+          node -e "
+            const { readFileSync } = require('node:fs');
+            const load = (p) => JSON.parse(readFileSync(p, 'utf8'));
+            const covered = (snap, field) => Object.values(snap.endpoints || {})
+              .flatMap((e) => e.providers || [])
+              .filter((p) => typeof p[field] === 'number').length;
+            const before = load(process.env.BEFORE_SNAPSHOT);
+            const after = load(process.env.AFTER_SNAPSHOT);
+            for (const field of ['throughput30m', 'latency30m']) {
+              const had = covered(before, field);
+              const has = covered(after, field);
+              console.log(field + ': ' + had + ' endpoints before, ' + has + ' after');
+              // Half is an assumed floor, not a measured one. Providers genuinely
+              // come and go between weekly runs; a key that stopped being passed
+              // takes the field to zero on every endpoint at once.
+              if (had > 0 && has < had / 2) {
+                throw new Error('refusing to commit: ' + field + ' collapsed from ' + had + ' endpoints to ' + has + ' — an unauthenticated refresh strips this field, so check OPENROUTER_API_KEY is set');
+              }
+            }
+          "
 
       - name: Refresh offline price fallback
         run: npm run refresh:snapshot
@@ -61,6 +104,14 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}   # lifts the 60 req/hr anonymous limit
         run: npm run refresh:history 21
+
+      # data/price-history.csv is a published export of exactly that file, and
+      # test/price-history-csv.test.js asserts the two agree row for row. Moving one
+      # without the other leaves main red on arithmetic the next contributor's diff
+      # never touched.
+      - name: Re-export the price-history CSV
+        if: ${{ github.event.schedule == '0 6 1 * *' || inputs.refresh_history }}
+        run: npm run export:history-csv
 
       # Fail loudly if an upstream produced something obviously broken, rather than
       # committing a snapshot that silently degrades the site.
@@ -104,10 +155,12 @@ jobs:
           "
 
       - name: Commit if changed
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           git config user.name  'github-actions[bot]'
           git config user.email 'github-actions[bot]@users.noreply.github.com'
-          files='server/openrouter-snapshot.json server/snapshot.json server/price-history.json'
+          files='server/openrouter-snapshot.json server/snapshot.json server/price-history.json data/price-history.csv'
           if git diff --quiet -- $files; then
             echo 'No change — upstream data is identical to the committed snapshots.'
             exit 0
@@ -117,3 +170,8 @@ jobs:
 
           Automated by .github/workflows/refresh-data.yml"
           git push
+          # A push made with GITHUB_TOKEN does not start `push` workflows, by GitHub's
+          # own rule against recursive runs. So this commit lands on the default branch
+          # with nothing checking it, and the first person to learn that the data broke
+          # the suite is a contributor whose own diff is innocent. Dispatch CI by hand.
+          gh workflow run ci.yml --ref "$GITHUB_REF_NAME"
