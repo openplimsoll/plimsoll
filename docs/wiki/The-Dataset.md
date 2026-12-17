@@ -51,12 +51,21 @@ Three rules, each learned the hard way:
 - **Absent rows mean *unchanged*, not *unknown*.** A reader treating them as gaps
   computes nonsense. Carry the last value forward.
 
-## Nothing reads it yet
+## Something reads it now
 
-The log accumulates and no tooling analyses it. That is the gap —
-[issue #30](https://github.com/openplimsoll/plimsoll/issues/30) — and it is the most
-interesting intermediate task in the repository, because handling those three traps
-correctly *is* the work.
+`scripts/trend.mjs` — `npm run trend -- --source gpu-prices --id rtx4090 --field median`,
+documented in [`docs/data-pipeline.md`](../data-pipeline.md) — reads the log without
+changing it and reports what moved. It closed
+[issue #30](https://github.com/openplimsoll/plimsoll/issues/30) in
+[#87](https://github.com/openplimsoll/plimsoll/pull/87).
+
+The three traps above were the work, and the hardest of them has a test on it:
+`test/trend.test.js` asserts that the reader carries the last known value across
+days with no row, rather than reading an absent row as a gap.
+
+What is still open is everything built *on* a trend: nothing alerts, nothing plots,
+and nothing compares a movement in the log against the price series. That is the
+interesting intermediate task now.
 
 ---
 

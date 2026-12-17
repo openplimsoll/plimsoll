@@ -57,8 +57,10 @@ test defeats the test.
 
 ## 4. Confidence grades are never upgraded quietly
 
-Grades are `measured` / `derived` / `published` / `estimate`, defined in
-`client/src/sources.js`.
+Grades are `measured` / `observed` / `derived` / `published` / `estimate`, defined in
+`client/src/sources.js`. There are five. `observed` exists because `measured` had been
+awarded to data the project merely fetched, and it now carries 4 of the 14 layers;
+a ladder written with four rungs silently reinstates the mistake that added the fifth.
 
 **The rule:** an `estimate` that becomes *more confident* is still an estimate. Only
 a measurement makes something `measured`.

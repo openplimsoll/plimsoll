@@ -1,0 +1,251 @@
+// Documents drift from the code, and nothing notices, because prose has no compiler.
+//
+// Nine documents had drifted at once by the time this file was written (#102). Two
+// were *generated* and stale against their own generators: METHODOLOGY.md still
+// described a data layer the code had renamed, and the contributor-facing
+// kv-architecture-wanted.md was still asking people for a model somebody had already
+// contributed. The rest were hand-written and quoted counts the data contradicts.
+//
+// The existing guards do not cover this. generated-docs.test.js checks METHODOLOGY.md
+// for `[object Object]` and empty sections — it never compares the file to the
+// generator, so a correct-looking but outdated document passes. paper-consistency.test.js
+// catches phrasings the paper has *retracted*, not numbers that have merely moved.
+//
+// So this file checks the three things that actually rotted:
+//   1. a generated document is byte-identical to what its generator emits today
+//   2. a count stated in prose equals the count the data produces
+//   3. a document does not advertise as missing a thing that has shipped
+//
+// Every number below is read from the code or the repository at run time. None is
+// typed in, because a hardcoded expectation is the same failure one layer down.
+
+import { test, describe } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync, writeFileSync, readdirSync, existsSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
+import { dirname, join } from 'node:path'
+import { MODELS, KV_ARCH, kvArchFor } from '../client/src/hwdata.js'
+import { CONFIDENCE_META } from '../client/src/sources.js'
+import { analyseHistory } from '../server/history.js'
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
+const read = (f) => readFileSync(join(ROOT, f), 'utf8')
+
+// --- 1. Generated documents still match their generators -------------------
+
+const GENERATORS = [
+  ['METHODOLOGY.md', 'scripts/make-methodology.mjs', 'npm run docs:methodology'],
+  ['docs/kv-architecture-wanted.md', 'scripts/report-kv-wanted.mjs', 'npm run report:kv']
+]
+
+describe('generated documents match their generators', () => {
+  for (const [doc, script, command] of GENERATORS) {
+    test(`${doc} is what ${script} emits`, () => {
+      // Both generators write their file directly and offer no dry-run, so the only
+      // way to see their output is to let them write and then put the file back.
+      // When the document is in sync the rewrite is byte-identical, so nothing is
+      // disturbed; when it is not, the test fails and restores the committed copy
+      // rather than leaving a surprise in the working tree.
+      const committed = read(doc)
+      let regenerated
+      try {
+        execFileSync(process.execPath, [join(ROOT, script)], { cwd: ROOT, stdio: 'pipe' })
+        regenerated = read(doc)
+      } finally {
+        writeFileSync(join(ROOT, doc), committed)
+      }
+      assert.equal(regenerated, committed,
+        `${doc} is stale against its generator — run \`${command}\` and commit the result`)
+    })
+  }
+})
+
+// --- 2. Counts stated in prose match the counts the data produces ----------
+
+// Prose files are scanned wholesale so that a new document inherits the check.
+const PROSE = ['README.md', 'SKILL.md', 'METHODOLOGY.md', 'CONTRIBUTING.md', 'GOVERNANCE.md']
+  .concat(walk('docs'))
+  .concat(walk('.github'))
+
+function walk(dir, out = []) {
+  for (const entry of readdirSync(join(ROOT, dir), { withFileTypes: true })) {
+    const rel = `${dir}/${entry.name}`
+    if (entry.isDirectory()) walk(rel, out)
+    else if (entry.name.endsWith('.md')) out.push(rel)
+  }
+  return out
+}
+
+// Three documents outside this change's scope still carry the superseded KV counts
+// and the four-rung grade ladder: CONTRIBUTING.md, .github/STARTER_ISSUES/04-kv-architecture.md
+// and claude.md. They are listed here so the check can land now rather than wait;
+// deleting an entry, once that file is corrected, is the whole of the follow-up.
+const NOT_YET_CORRECTED = new Set([
+  'CONTRIBUTING.md',
+  '.github/STARTER_ISSUES/04-kv-architecture.md'
+])
+
+// The paper records its own corrections, so it is allowed to quote the counts it withdrew.
+const KEEPS_ITS_OWN_HISTORY = new Set([
+  'docs/from-free-weights-to-reliable-tokens.md',
+  'docs/review-actions.md'
+])
+
+const SKIP = (f) => NOT_YET_CORRECTED.has(f) || KEEPS_ITS_OWN_HISTORY.has(f)
+
+const kvPublished = MODELS.filter((m) => kvArchFor(m)?.basis === 'published').length
+const kvEstimated = MODELS.length - kvPublished
+
+const paragraphs = (text) => text.split(/\n\s*\n/)
+
+describe('KV-cache counts in prose match the catalogue', () => {
+  test('the catalogue still supports a check at all', () => {
+    // If kvArchFor stops reporting a basis, every assertion below passes vacuously.
+    assert.ok(kvPublished > 0 && kvEstimated > 0,
+      `expected a mix of published and estimated KV rows, got ${kvPublished}/${kvEstimated}`)
+  })
+
+  for (const file of PROSE) {
+    if (SKIP(file)) continue
+    const text = read(file)
+    if (!/KV|attention/i.test(text)) continue
+
+    test(`${file} states the published KV share the data produces`, () => {
+      for (const para of paragraphs(text)) {
+        if (!/KV|attention/i.test(para)) continue
+        // "published for 16 of 55", "published parameters for **16 of 55**". The
+        // qualifier matters: a bare "N of 55" is also how the catalogue's live-price
+        // coverage is written, and how this section's own heading counts the models
+        // still WANTED, which is the complement.
+        const published = new RegExp(`\`?published\`?(?:\\s+parameters)?\\s+for\\s+\\*{0,2}(\\d+)\\*{0,2}\\s+of\\s+${MODELS.length}\\b`, 'g')
+        for (const [, n] of para.matchAll(published)) {
+          assert.equal(Number(n), kvPublished,
+            `${file} says ${n} of ${MODELS.length} models have published KV parameters; the catalogue says ${kvPublished}`)
+        }
+        for (const [, n] of para.matchAll(/architecture for \*{0,2}(\d+)\*{0,2}(?: of \d+)? models/g)) {
+          assert.equal(Number(n), kvEstimated,
+            `${file} says ${n} models still need KV parameters; the catalogue says ${kvEstimated}`)
+        }
+        for (const [, n] of para.matchAll(/(?:remaining|other|estimated for) \*{0,2}(\d+)\*{0,2}\b/g)) {
+          assert.equal(Number(n), kvEstimated,
+            `${file} says ${n} models are KV-estimated; the catalogue says ${kvEstimated}`)
+        }
+        for (const [, n] of para.matchAll(/`KV_ARCH` table has \*{0,2}(\d+)\*{0,2} rows/g)) {
+          assert.equal(Number(n), Object.keys(KV_ARCH).length,
+            `${file} reports ${n} KV_ARCH rows; there are ${Object.keys(KV_ARCH).length}`)
+        }
+      }
+    })
+  }
+})
+
+// --- 3. The confidence ladder is written out in full -----------------------
+
+// `observed` was added precisely because `measured` had been awarded to fetched data.
+// A ladder written with the original four rungs reinstates that mistake silently, so
+// any document that spells the ladder out must spell out all of it.
+const GRADES = Object.keys(CONFIDENCE_META)
+const LADDER = new RegExp(`\`(?:${GRADES.join('|')})\`(?:\\s*/\\s*\`(?:${GRADES.join('|')})\`)+`, 'g')
+
+describe('confidence ladders name every grade', () => {
+  test('there is more than one grade to name', () => {
+    assert.ok(GRADES.length >= 2, 'CONFIDENCE_META has collapsed; the check below means nothing')
+  })
+
+  for (const file of PROSE) {
+    if (SKIP(file)) continue
+    const ladders = [...read(file).matchAll(LADDER)].map((m) => m[0])
+    if (ladders.length === 0) continue
+    test(`${file} lists all ${GRADES.length} grades wherever it lists the ladder`, () => {
+      for (const ladder of ladders) {
+        const missing = GRADES.filter((g) => !ladder.includes(`\`${g}\``))
+        assert.deepEqual(missing, [],
+          `${file} writes the grade ladder as "${ladder}" and omits ${missing.join(', ')}`)
+      }
+    })
+  }
+})
+
+// --- 4. architecture.md describes the suite that actually runs -------------
+
+describe('architecture.md quantifies the real test job', () => {
+  const ranFiles = readdirSync(join(ROOT, 'test'))
+    .filter((f) => f.endsWith('.test.js') && f !== 'page-renders.test.js')
+
+  // Tests declared with a literal `test(`. Some are generated in loops, so this is a
+  // floor on the run count, never the exact figure — which is all that is needed: the
+  // stale documented number (139) sat below it.
+  const declared = ranFiles
+    .map((f) => (readFileSync(join(ROOT, 'test', f), 'utf8').match(/^\s*test\(/gm) || []).length)
+    .reduce((a, b) => a + b, 0)
+
+  const line = read('docs/architecture.md').match(/(\d+) tests, (\d+) files/)
+
+  test('the line this check reads is still there', () => {
+    assert.ok(line, 'docs/architecture.md no longer states "N tests, N files"')
+  })
+
+  // These two fail whenever the suite grows, which is intended: the number is
+  // load-bearing (ci.yml parses the same "ℹ tests N" line for its floor), and a
+  // diagram of the guards that understates them by two files is how it got to
+  // "139 assertions, 19 files" against a 151-test, 21-file run.
+  test('the file count is the number of files the runner enumerates', () => {
+    assert.equal(Number(line[2]), ranFiles.length,
+      `docs/architecture.md says ${line[2]} files; run-tests.mjs enumerates ${ranFiles.length}`)
+  })
+
+  test('the test count is not below the number of tests declared', () => {
+    assert.ok(Number(line[1]) >= declared,
+      `docs/architecture.md claims ${line[1]} tests; ${declared} are declared literally in ${ranFiles.length} files — run npm test and write the count it prints`)
+  })
+})
+
+// --- 5. The decline rates in the two front-door documents are the real ones -
+
+// README and SKILL.md published "$0.100 → $0.040/1M, about 46%/year" long after the
+// series ended at $0.050 and ~34%, and SKILL.md is the file an agent quotes when asked
+// how fast open-model prices fall. Checked against the PINNED copy of the series
+// (server/paper-price-history.json) rather than the live one, because the live window
+// slides every time it is rebuilt and would make this check a moving target.
+describe('the stated price decline matches the pinned series', () => {
+  const pinned = analyseHistory(JSON.parse(read('server/paper-price-history.json')))
+  const cheapest = pinned.cheapestAvailable
+
+  test('the pinned series still carries the fields this reads', () => {
+    assert.ok(cheapest && cheapest.fromUSD && cheapest.toUSD && cheapest.annualDeclinePct,
+      'cheapestAvailable no longer reports endpoints and a rate')
+  })
+
+  test('README prints the endpoints and rate the series produces', () => {
+    const m = read('README.md').match(/\*\*Cheapest available\*\*: \$([\d.]+) → \$([\d.]+)\/1M, about \*\*(\d+)%/)
+    assert.ok(m, 'README no longer states the cheapest-available fall in the expected form')
+    assert.equal(Number(m[1]), cheapest.fromUSD, 'starting price')
+    assert.equal(Number(m[2]), cheapest.toUSD, 'ending price')
+    // A couple of points of slack for rounding and for the window being rebuilt;
+    // the error this catches was 46 against 34.
+    assert.ok(Math.abs(Number(m[3]) - cheapest.annualDeclinePct) <= 3,
+      `README says ${m[3]}%/year; the series gives ${cheapest.annualDeclinePct}%`)
+  })
+
+  test('SKILL.md tells an agent the rate the series produces', () => {
+    const m = read('SKILL.md').match(/cheapest available\*?[\s\S]{0,120}?\(~(\d+)%\/year\)/i)
+    assert.ok(m, 'SKILL.md no longer states a cheapest-available rate in the expected form')
+    assert.ok(Math.abs(Number(m[1]) - cheapest.annualDeclinePct) <= 3,
+      `SKILL.md tells agents ${m[1]}%/year; the series gives ${cheapest.annualDeclinePct}%`)
+  })
+})
+
+// --- 6. Shipped work is not still advertised as missing --------------------
+
+describe('the wiki does not advertise shipped work as a gap', () => {
+  test('The-Dataset does not call the observation log unread while a reader exists', () => {
+    assert.ok(existsSync(join(ROOT, 'scripts', 'trend.mjs')),
+      'scripts/trend.mjs is gone; this check needs rewriting, not deleting')
+    const text = read('docs/wiki/The-Dataset.md')
+    for (const claim of ['Nothing reads it yet', 'no tooling analyses it']) {
+      assert.equal(text.includes(claim), false,
+        `The-Dataset still says "${claim}" although scripts/trend.mjs reads the log`)
+    }
+  })
+})
