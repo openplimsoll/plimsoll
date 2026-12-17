@@ -83,7 +83,15 @@ export default function BudgetView({ feed, gpuFeed, orInfo }) {
     { id: 'api', label: 'Neocloud API', upfront: 0, monthly: e.apiMonthly, meteredPer1M: e.apiPer1M }
   ]
   const active = monthlyBudget > 0 || capitalNow > 0
-  const plan = budgetPlan({ options, capitalNow, monthlyBudget, horizonMonths })
+  // Capped at the life of the fleet being bought, because past that the purchase
+  // charged on day one has stopped buying anything — see budgetPlan.
+  const plan = budgetPlan({
+    options, capitalNow, monthlyBudget, horizonMonths,
+    assetLifeMonths: ownCash.assetLifeMonths
+  })
+  // Everything below prices and prints `priced`, never the raw input, so the figure
+  // on screen is the figure the horizon beneath it was computed over.
+  const priced = plan.horizonMonths
   const verdict = budgetVerdict(plan, money)
   const shareUrl = `${window.location.origin}${window.location.pathname}${encodeEstimateSearch(urlState)}`
   // Said the way the link states it. A link in peak mode carries no request count
@@ -100,13 +108,16 @@ export default function BudgetView({ feed, gpuFeed, orInfo }) {
     '',
     verdict,
     '',
-    `| Option | Up front | Per month | Over ${horizonMonths} mo | Reachable |`,
+    `| Option | Up front | Per month | Over ${priced} mo | Reachable |`,
     '|---|---|---|---|---|',
     ...plan.options.map((o) => `| ${o.label} | ${o.upfront > 0 ? money(o.upfront) : '—'} | ${money(o.monthly)} | ${money(o.totalOverHorizon)} | ${o.cashflowFeasible ? 'yes' : (o.blockedBy === 'capital' ? `needs ${money(o.capitalShort)} capital` : `${money(o.runRateShort)}/mo over`)} |`),
     '',
     `Workload: ${workloadSummary}, ${shape.label || shape.id}.`,
-    `Budget: ${money(capitalNow)} capital, ${money(monthlyBudget)}/month, ${horizonMonths} months.`,
-    `Prices as of ${feed?.asOf || 'unknown'}. Owned hardware is amortised to zero — no resale modelled. No cost of capital modelled.`,
+    `Budget: ${money(capitalNow)} capital, ${money(monthlyBudget)}/month, ${priced} months.`,
+    ...(plan.horizonCapped
+      ? [`Horizon asked for ${plan.horizonRequested} months and priced over ${priced}, the fleet's assumed life: beyond it the hardware is bought again and that is not modelled.`]
+      : []),
+    `Prices as of ${feed?.asOf || 'unknown'}. The purchase is charged once, on day one; the monthly is what the fleet costs to run. No resale value is credited at the end, which overstates owning. No cost of capital is modelled, which flatters it.`,
     `Reproduce: ${shareUrl}`
   ].join('\n')
 
@@ -117,7 +128,7 @@ export default function BudgetView({ feed, gpuFeed, orInfo }) {
     )
   }
 
-  const curve = cumulative(plan.options, horizonMonths)
+  const curve = cumulative(plan.options, priced)
   const peak = Math.max(...curve.flatMap((c) => c.points.map((p) => p.total)), 1)
 
   return (
@@ -183,6 +194,12 @@ export default function BudgetView({ feed, gpuFeed, orInfo }) {
           <span>Horizon (months)</span>
           <input type="number" min="1" max="240" step="6" value={horizonMonths}
             onChange={(ev) => edit({ horizonMonths: Math.min(240, Math.max(1, +ev.target.value || 1)) })} />
+          {ownCash.assetLifeMonths > 0 && (
+            <small>
+              Priced over at most {ownCash.assetLifeMonths} months, the fleet's assumed
+              life. Past that it has to be bought again, and nothing here models that.
+            </small>
+          )}
         </label>
       </section>
 
@@ -198,6 +215,16 @@ export default function BudgetView({ feed, gpuFeed, orInfo }) {
           <section className="panel bv-verdict">
             <h2>{plan.nothingFits ? 'Nothing fits this budget' : `Best fit: ${plan.best.label}`}</h2>
             <p>{verdict}</p>
+            {plan.horizonCapped && (
+              // Said here rather than only in the footer, because the number in the
+              // input and the number everything was priced over now differ.
+              <p className="muted small">
+                You asked for {plan.horizonRequested} months and this is priced over {priced},
+                the fleet's assumed life. Charging the purchase once is only honest while
+                the purchase lasts; beyond {priced} months the hardware is bought again and
+                nothing here models the second invoice.
+              </p>
+            )}
           </section>
 
           <section className="panel">
@@ -206,7 +233,7 @@ export default function BudgetView({ feed, gpuFeed, orInfo }) {
               <thead>
                 <tr>
                   <th>Option</th><th>Up front</th><th>Per month</th>
-                  <th>Over {horizonMonths} mo</th><th>Serves</th><th>Reachable?</th>
+                  <th>Over {priced} mo</th><th>Serves</th><th>Reachable?</th>
                 </tr>
               </thead>
               <tbody>
@@ -239,17 +266,17 @@ export default function BudgetView({ feed, gpuFeed, orInfo }) {
           </section>
 
           <section className="panel">
-            <h3>Cumulative spend over {horizonMonths} months</h3>
+            <h3>Cumulative spend over {priced} months</h3>
             <p className="muted small">
               Owning is capex-heavy then cheap. Renting and pay-per-token are flat.
               Which is cheapest depends entirely on how long you hold the question open.
             </p>
             <svg className="bv-chart" viewBox="0 0 640 220" role="img"
-                 aria-label={`Cumulative spend over ${horizonMonths} months for ${curve.map((c) => c.label).join(', ')}`}>
+                 aria-label={`Cumulative spend over ${priced} months for ${curve.map((c) => c.label).join(', ')}`}>
               {curve.map((c, i) => (
                 <polyline key={c.id} fill="none" strokeWidth="2.5"
                   stroke={['#b9d194', '#f4a340', '#8fb8e8'][i % 3]}
-                  points={c.points.map((p) => `${20 + (p.month / horizonMonths) * 600},${200 - (p.total / peak) * 180}`).join(' ')} />
+                  points={c.points.map((p) => `${20 + (p.month / priced) * 600},${200 - (p.total / peak) * 180}`).join(' ')} />
               ))}
               <line x1="20" y1="200" x2="620" y2="200" stroke="#8f8d81" strokeWidth="1" />
             </svg>
@@ -284,10 +311,11 @@ export default function BudgetView({ feed, gpuFeed, orInfo }) {
           </section>
 
           <p className="muted small bv-caveat">
-            Prices as of {feed?.asOf || 'unknown'}. Owned hardware is amortised to
-            zero — no resale value is modelled, which overstates what owning costs.
-            No cost of capital is modelled, which flatters it. Neither is measured,
-            and they partly offset.
+            Prices as of {feed?.asOf || 'unknown'}. Owned hardware is charged once, on
+            day one, and nothing is credited back when it is sold, which overstates
+            what owning costs. No cost of capital is modelled, which flatters it.
+            Neither is measured, and they partly offset. The horizon stops at the
+            fleet's assumed life because the replacement after it is not modelled.
           </p>
         </>
       )}

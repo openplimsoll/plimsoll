@@ -8,9 +8,17 @@
 
 import { test, describe } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { dirname, join } from 'node:path'
 import { budgetPlan, crossovers, cumulative, budgetVerdict, applyBudgetEdit, ownCashflow } from '../client/src/budget.js'
 import { WORKLOAD_SHAPES } from '../client/src/hwcalc.js'
+import { pricedGpus, pricedModels } from '../client/src/hwdata.js'
+import { calculateEstimate } from '../client/src/estimate.js'
 import { ESTIMATE_DEFAULTS, decodeEstimateSearch, encodeEstimateSearch } from '../client/src/urlState.js'
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..')
+const J = (p) => JSON.parse(readFileSync(join(root, p), 'utf8'))
 
 // Real figures from the paper's headline fleet — Llama 3.3 70B, fp8, 3x H100 at
 // 200k req/day — not fixtures chosen to flatter the feature.
@@ -41,8 +49,13 @@ const OWN_ECONOMICS = (() => {
   const overhead = baseOpex * 0.15
   return {
     capex,
+    amortMonths: 36,
     breakdown: { compute, power, space, personnel, overhead },
-    selfHostMonthly: baseOpex + overhead
+    selfHostMonthly: baseOpex + overhead,
+    // Stated independently of hwcalc's expression of it — everything but the
+    // purchase, plus the overhead charged on what remains — so this fixture is a
+    // check on the engine's number rather than a copy of it.
+    opexExCapex: (power + space + personnel) * 1.15
   }
 })()
 
@@ -254,6 +267,66 @@ describe('budget planning', () => {
     assert.equal(cross.atMonth, 21)
     assert.equal(cross.withinHorizon, true)
     assert.equal(crossovers([{ id: 'own', label: 'Own the GPUs', upfront: OWN_ECONOMICS.capex, monthly: OWN_ECONOMICS.selfHostMonthly }, rent], 36)[0].withinHorizon, false)
+  })
+
+  test('the monthly the page charges is the engine\'s own number, not a second copy of it', () => {
+    // The two can only agree by construction. ownCashflow reads modelEconomics'
+    // opexExCapex rather than rebuilding it out of `breakdown`, because an
+    // algebraically identical second formula is a copy of the cost model that
+    // nothing would notice drifting.
+    const gpu = pricedGpus(J('server/paper-gpu-prices.json')).find((g) => g.id === 'h100')
+    const model = pricedModels(J('server/paper-prices.json')).find((m) => m.id === 'llama-70b')
+    const { own } = calculateEstimate({
+      model, gpu, precision: 'fp8', shape: WORKLOAD_SHAPES[0],
+      inputMode: 'requests', dailyRequests: 200000, avgIn: 2000, avgOut: 500,
+      peakiness: 2.5, cacheHitPct: 0, batchPct: 0, sovereign: false
+    })
+    const cash = ownCashflow(own)
+    assert.equal(cash.monthly, own.opexExCapex)
+    assert.equal(cash.upfront, own.capex)
+
+    // And that number is what it claims to be: the fleet without its purchase.
+    const b = own.breakdown
+    const expected = (b.power + b.space + b.personnel) * 1.15
+    assert.ok(Math.abs(cash.monthly - expected) < 1e-6,
+      `the running cost should be everything but the purchase: ${cash.monthly} vs ${expected}`)
+    assert.ok(cash.monthly < own.selfHostMonthly, 'the amortised purchase must come out')
+
+    // An object that is not a modelEconomics result is refused rather than
+    // approximated, which is the only way the single source stays single.
+    assert.throws(() => ownCashflow({ capex: 1, breakdown: b, selfHostMonthly: 2 }), /opexExCapex/)
+  })
+
+  test('the horizon stops at the life of the fleet being bought', () => {
+    // Past the amortisation window the purchase charged on day one has bought
+    // nothing: with no refresh term, a 240-month plan runs a $74,000 fleet for
+    // seventeen years on one invoice. Pricing 36 and saying so is the smaller claim.
+    const cash = ownCashflow(OWN_ECONOMICS)
+    const asOption = { id: 'own', label: 'Own the GPUs', ...cash }
+    const plan = budgetPlan({
+      options: [asOption, RENT], capitalNow: 1e6, monthlyBudget: 1e6,
+      horizonMonths: 240, assetLifeMonths: cash.assetLifeMonths
+    })
+    assert.equal(cash.assetLifeMonths, 36)
+    assert.equal(plan.horizonMonths, 36, 'priced over the asset life')
+    assert.equal(plan.horizonRequested, 240, 'and it still reports what was asked for')
+    assert.equal(plan.horizonCapped, true)
+    const own = plan.options.find((o) => o.id === 'own')
+    assert.equal(Math.round(own.totalOverHorizon), Math.round(cash.upfront + cash.monthly * 36))
+
+    // A horizon inside the life is priced as asked, and reports no cap.
+    const inside = budgetPlan({
+      options: [asOption, RENT], capitalNow: 1e6, monthlyBudget: 1e6,
+      horizonMonths: 24, assetLifeMonths: cash.assetLifeMonths
+    })
+    assert.equal(inside.horizonMonths, 24)
+    assert.equal(inside.horizonCapped, false)
+
+    // Callers that pass no asset life — the public API among them — are unchanged.
+    const uncapped = budgetPlan({ options: [asOption], capitalNow: 1e6, monthlyBudget: 1e6, horizonMonths: 240 })
+    assert.equal(uncapped.horizonMonths, 240)
+    assert.equal(uncapped.horizonCapped, false)
+    assert.equal(uncapped.assetLifeMonths, null)
   })
 
   test('a zero or nonsense horizon does not produce Infinity or NaN', () => {

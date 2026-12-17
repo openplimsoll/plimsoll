@@ -66,21 +66,29 @@ export function applyBudgetEdit(state, patch, shapes = []) {
 // has to exist on day one, which is the distinction this whole page was built to
 // make, so the purchase is charged once at month zero and the monthly is what it
 // costs to run the fleet afterwards: power, space, people, and the overhead on
-// those. Both terms come out of the breakdown modelEconomics already returns.
+// those.
+//
+// Both terms are read off modelEconomics rather than rebuilt here. `opexExCapex` is
+// the quantity hwcalc already computes for the payback figure; computing it a second
+// time from `breakdown` — even by an identical formula — gives this page its own
+// copy of the cost model to drift away from, which is the failure this whole file
+// is a correction for.
 //
 // Residual value is not credited back at the end of the horizon. It is zero by
 // default (RESIDUAL_VALUE, and deliberately so), and a resale cheque in month T is
 // a different cash line from a cheaper month — smearing it across the horizon
 // would reintroduce exactly the amortisation this function exists to undo.
 export function ownCashflow(own) {
-  const { compute = 0, power = 0, space = 0, personnel = 0, overhead = 0 } = own.breakdown || {}
-  const baseOpex = compute + power + space + personnel
-  // Overhead is a flat percentage of baseOpex in the cost model, so the part of it
-  // that belongs to the amortised purchase is compute's share of baseOpex.
-  const capexOverhead = baseOpex > 0 ? overhead * (compute / baseOpex) : 0
+  if (!own || !Number.isFinite(own.opexExCapex)) {
+    // Loud rather than approximate: a fallback here would quietly reintroduce the
+    // second copy of the formula this function exists to delete.
+    throw new TypeError('ownCashflow needs a modelEconomics result (opexExCapex is missing)')
+  }
   return {
     upfront: own.capex,
-    monthly: Math.max(0, own.selfHostMonthly - compute - capexOverhead)
+    monthly: own.opexExCapex,
+    // Carried through so the caller can cap the horizon at it — see budgetPlan.
+    assetLifeMonths: own.amortMonths ?? null
   }
 }
 
@@ -93,8 +101,34 @@ export function ownCashflow(own) {
 // An option is routinely total-feasible and NOT cashflow-feasible: over three years
 // owning may cost less than renting, and still be impossible because the money is
 // needed in month one. That case is the one every amortised figure hides.
-export function budgetPlan({ options, capitalNow = 0, monthlyBudget = 0, horizonMonths = 36 }) {
-  const T = Math.max(1, Math.round(horizonMonths))
+//
+// THE HORIZON IS CAPPED AT THE ASSET'S LIFE, AND THAT IS A MODELLING CHOICE.
+//
+// Charging the purchase once at month zero is right for as long as the purchase
+// lasts, and only that long. Past `assetLifeMonths` — the window hwcalc writes the
+// hardware down over — the fleet has to be bought again, and a plan that charges
+// `upfront + monthly x T` with no refresh term runs it free from month 37 onward:
+// at the 240 months the input allows, one $74,000 invoice would buy twenty years of
+// hardware. That is the same class of answer as a payback longer than the asset,
+// which hwcalc.js already refuses to quote (`paybackMonths`, nulled past
+// `amortMonths`) for exactly this reason.
+//
+// The alternative was a refresh term — re-charging capex every life-span. It was
+// not taken, because every other number here is linear in T and a step function
+// would make `crossovers` and `cumulative` wrong in a way neither currently is, and
+// because a replacement in year four is a forecast about hardware nobody can price
+// today. Refusing to answer beyond the asset's life is the smaller claim.
+//
+// The horizon the caller ASKED for is reported alongside, and not written back over
+// the shared link: the caller's input is the caller's, and quietly rewriting it is
+// the sibling of the bug this page already had.
+export function budgetPlan({ options, capitalNow = 0, monthlyBudget = 0, horizonMonths = 36, assetLifeMonths = null }) {
+  const requested = Math.max(1, Math.round(horizonMonths))
+  const life = Number.isFinite(assetLifeMonths) && assetLifeMonths >= 1
+    ? Math.round(assetLifeMonths)
+    : null
+  const horizonCapped = life != null && requested > life
+  const T = horizonCapped ? life : requested
   const C = Math.max(0, capitalNow)
   const M = Math.max(0, monthlyBudget)
   const totalBudget = C + M * T
@@ -151,7 +185,10 @@ export function budgetPlan({ options, capitalNow = 0, monthlyBudget = 0, horizon
     .sort((a, b) => a.totalOverHorizon - b.totalOverHorizon)
 
   return {
-    horizonMonths: T,
+    horizonMonths: T,          // what was actually priced
+    horizonRequested: requested,
+    horizonCapped,             // true when the two differ, so the page can say so
+    assetLifeMonths: life,
     capitalNow: C,
     monthlyBudget: M,
     totalBudget,
