@@ -16,10 +16,6 @@ import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
-// The engine the PAGE computes from. Imported here on purpose: the assertions
-// below are not "the API is self-consistent", they are "the API answers the same
-// question the browser answers", which is the only version of this that holds.
-import { WORKLOAD_SHAPES, deriveWorkload } from '../client/src/hwcalc.js'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 // Some assertions only make sense against a built frontend, and `npm test` runs
@@ -496,6 +492,25 @@ describe('/api/affordable ranks the catalogue against a budget', () => {
     assert.equal(body.cheapestAffordable, full.cheapestAffordable,
       'capping the ranking must not change which model is cheapest')
   })
+
+  // `truncated` used to be `rows.length < priced.length`, which is true both when
+  // a limit cut the ranking and when a model simply failed to price. Those point
+  // at different remedies — "raise the limit" versus "a model is missing from the
+  // answer" — so an uncapped run has to be able to say the first is not the
+  // problem, and `unpriceable` has to carry the second on its own.
+  test('"I capped this" and "a model failed" are different facts', async () => {
+    const full = await (await fetch(`${BASE}/api/affordable?monthlyBudget=500`)).json()
+    assert.equal(full.truncated, false, 'an uncapped run is not truncated, whatever the rows did')
+    assert.equal(full.limit, full.catalogueTotal)
+    assert.equal(full.unpriceable, 0, 'and on these feeds every model prices')
+    assert.equal(full.considered + full.unpriceable, full.limit)
+    assert.ok(!full.caveats.some((c) => /could not be priced/i.test(c)),
+      'a caveat about dropped models must not appear when none were dropped')
+
+    const capped = await (await fetch(`${BASE}/api/affordable?monthlyBudget=500&limit=5`)).json()
+    assert.equal(capped.truncated, true)
+    assert.equal(capped.unpriceable, 0, 'capping is not a pricing failure')
+  })
 })
 
 // A surface may FORMAT a number; it may not compute one, and re-deriving its own
@@ -534,38 +549,26 @@ describe('the JSON API answers with the page\'s inputs, not its own', () => {
       'the 400 must name the spellings it does take')
   })
 
-  test('a workload shape carries its traffic profile, not just its context length', async () => {
-    // The endpoint applied 2 of a shape's 5 fields and hardcoded avgTokensIn 2000,
-    // avgTokensOut 500 and peakiness 3, so shape=chat and shape=agentic returned
-    // byte-identical workload blocks: the parameter looked honoured while the
-    // profile it names was discarded, and the verdict came out opposite to the
-    // page's.
-    const shapes = ['chat', 'agentic']
+  // The endpoint applied 2 of a shape's 5 fields and hardcoded avgTokensIn 2000,
+  // avgTokensOut 500 and peakiness 3, so shape=chat and shape=agentic returned
+  // byte-identical workload blocks: the parameter looked honoured while the
+  // profile it names was discarded.
+  //
+  // That the resulting answer MATCHES THE PAGE for every shape is proved in
+  // test/api-page-parity.test.js, which runs the browser's own entry point
+  // against the endpoint's. What is left here is the part only HTTP can show:
+  // that a `shape=` on the query string reaches that code at all.
+  test('a workload shape carries its traffic profile through the query string', async () => {
     const bodies = {}
-    for (const id of shapes) {
+    for (const id of ['chat', 'agentic']) {
       const res = await decide(`model=llama-70b&shape=${id}&dailyRequests=200000`)
       assert.equal(res.status, 200)
       bodies[id] = await res.json()
     }
-
     assert.notDeepEqual(bodies.chat.workload, bodies.agentic.workload,
       'two shapes with different request sizes cannot produce the same workload')
-
-    for (const id of shapes) {
-      const shape = WORKLOAD_SHAPES.find((s) => s.id === id)
-      // What the page derives for the same shape and the same requests/day.
-      const page = deriveWorkload({
-        dailyRequests: 200000,
-        avgTokensIn: shape.avgIn,
-        avgTokensOut: shape.avgOut,
-        peakiness: shape.peakiness
-      })
-      const w = bodies[id].workload
-      assert.equal(w.peakTokPerMin, Math.round(page.peakTokPerMin), `${id}: peak traffic`)
-      assert.equal(w.dutyPct, round2(page.dutyPct), `${id}: duty cycle`)
-      assert.equal(w.outputShare, round2(page.outputShare), `${id}: prefill/decode split`)
-      assert.equal(w.dailyTokens, Math.round(page.dailyTokens), `${id}: daily volume`)
-    }
+    assert.ok(bodies.agentic.workload.peakTokPerMin > bodies.chat.workload.peakTokPerMin,
+      '12,000-token agentic requests are more traffic than 1,000-token chat turns')
 
     // An explicit override still wins over the shape's default.
     const override = await (await decide('shape=agentic&dailyRequests=200000&avgTokensIn=2000&avgTokensOut=500')).json()
@@ -590,6 +593,9 @@ describe('the JSON API answers with the page\'s inputs, not its own', () => {
   })
 })
 
+// The arithmetic of both of these — and its agreement with the page — belongs to
+// test/api-page-parity.test.js. What this block adds is that the route serves it:
+// the two endpoints are reachable over HTTP and answer each other consistently.
 describe('/api/budget charges the hardware once and sizes it by capacity', () => {
   const QS = 'model=llama-70b&shape=chat&dailyRequests=200000&capitalNow=150000&monthlyBudget=12000&horizonMonths=36'
   let budget, decision
@@ -625,12 +631,6 @@ describe('/api/budget charges the hardware once and sizes it by capacity', () =>
       'the budget monthly must not still contain the amortised purchase price')
     assert.equal(own.monthlyUSD, decision.selfHost.own.monthlyExCapexUSD)
     assert.equal(own.totalOverHorizonUSD, own.upfrontUSD + own.monthlyUSD * 36)
-
-    // The amount taken out is exactly one purchase price over the amortisation
-    // window, plus the overhead charged on top of it — not zero, and not two.
-    const removed = (decision.selfHost.own.monthlyUSD - own.monthlyUSD) * 36
-    assert.ok(removed >= decision.selfHost.capexUSD, 'the whole amortisation must come out')
-    assert.ok(removed <= decision.selfHost.capexUSD * 1.5, 'and only the amortisation')
 
     assert.ok(budget.caveats.some((c) => /up front/i.test(c) && /amortis/i.test(c)),
       'a monthly that differs from /api/decide must say why')

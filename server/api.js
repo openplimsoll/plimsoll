@@ -348,7 +348,12 @@ export function computeDecision(q, feed, gpuFeed, orSnap, { validate = true } = 
         // anyone charging the capex on day one instead (see computeBudget).
         // `monthlyUSD` contains (capex - residual)/amortMonths plus the overhead
         // levied on it; adding capex beside it pays for the hardware twice.
-        monthlyExCapexUSD: round(Math.max(0, eOwn.selfHostMonthly - eOwn.breakdown.compute * (1 + BASE.overheadPct / 100)))
+        //
+        // Read off the engine (hwcalc's `opexExCapex`), not rebuilt here. The
+        // budget page answers the same question from the same quantity, and the
+        // whole point of #93 is that a surface re-deriving an input is the same
+        // failure as one re-deriving an arithmetic.
+        monthlyExCapexUSD: round(eOwn.opexExCapex)
       }
     },
     neocloud: {
@@ -558,7 +563,18 @@ export function computeAffordable(q, feed, gpuFeed, orSnap) {
     // `truncated` says whether that was everything. Without it the two headline
     // fields below read as answers about the catalogue when they are answers
     // about a slice of it.
-    truncated: rows.length < priced.length,
+    //
+    // `truncated` is "I CAPPED this" and nothing else. Deriving it from
+    // rows.length would conflate it with "a model failed to price": an uncapped
+    // run with one bad row would report truncated:true with no limit in play,
+    // pointing the caller at a `limit` they never set while saying nothing about
+    // the model that actually went missing. The two are separate facts, so they
+    // are separate fields.
+    truncated: considered.length < priced.length,
+    // Models that were in scope and could not be priced. Zero in normal
+    // operation; named rather than silently absent, because the headline fields
+    // below are computed over what survived.
+    unpriceable: considered.length - rows.length,
     affordableCount: affordable.length,
     // Biggest model that fits, which is the proxy a team actually reasons with.
     largestAffordable: affordable.length
@@ -573,8 +589,11 @@ export function computeAffordable(q, feed, gpuFeed, orSnap) {
     }),
     pricesAsOf: feed?.asOf || null,
     caveats: [
-      rows.length < priced.length
-        ? `Showing ${rows.length} of ${priced.length} models, smallest first. largestAffordable and cheapestAffordable are computed over the models considered, not over the catalogue — drop 'limit' to rank all of them.`
+      considered.length < priced.length
+        ? `Showing ${considered.length} of ${priced.length} models, smallest first. largestAffordable and cheapestAffordable are computed over the models considered, not over the catalogue — drop 'limit' to rank all of them.`
+        : null,
+      considered.length > rows.length
+        ? `${considered.length - rows.length} of the ${considered.length} models considered could not be priced at this workload and were dropped. That is a gap in the answer, not a cap on it.`
         : null,
       'Quality is an editorial tier, not a benchmark. A bigger model that fits your budget is not automatically the better choice.',
       'Owned hardware is amortised to zero: no resale value is modelled, which overstates what owning costs. See RESIDUAL_VALUE.',
@@ -763,7 +782,7 @@ export const API_INDEX = {
   },
   endpoints: {
     'GET /api/decide': `Verdict + full TCO for one model. Workload EITHER as dailyRequests + avgTokensIn + avgTokensOut + peakiness, OR as peakTokPerMin + dutyPct + outputShare. avgTokensIn, avgTokensOut and peakiness default to the selected shape's own profile, so shape is a traffic profile and not just a context length. Also: model, precision, gpu, mode(rent|own|auto), sovereign(${BOOL_TRUE.join('|')} / ${BOOL_FALSE.join('|')}), cacheHitPct, batchPct. Break-even comes back as breakEvenDutyPct (0-100, same scale as dutyPct); breakEvenDuty is the deprecated 0-1 form. selfHost.fleetCeilingPerDay is what the fleet can serve; breakEvenTokensPerDay is a cost crossover and not a capacity.`,
-    'GET /api/affordable': 'Which model can I afford? Walks the catalogue at one workload and one budget and returns, per model, the cheapest reachable option — or what it would take. Ranks the whole catalogue unless limit says otherwise, and says so via truncated + catalogueTotal. Takes every /api/decide param plus capitalNow, monthlyBudget, horizonMonths and limit.',
+    'GET /api/affordable': 'Which model can I afford? Walks the catalogue at one workload and one budget and returns, per model, the cheapest reachable option — or what it would take. Ranks the whole catalogue unless limit says otherwise, and says so via truncated + catalogueTotal; `truncated` means a cap was in play, and `unpriceable` counts models that were in scope and could not be priced. Takes every /api/decide param plus capitalNow, monthlyBudget, horizonMonths and limit.',
     'GET /api/budget': 'The inverse question: given capitalNow + monthlyBudget + horizonMonths, which options are actually reachable, which is cheapest over the horizon, and which is cheaper but unaffordable. Takes every /api/decide param plus those three. Owning needs its capex on day one; an amortised monthly figure hides that, so owning is charged as upfrontUSD plus a running monthlyUSD that excludes the amortisation. servesPerDay is physical capacity for the two self-host options and what the monthly budget buys for the metered one.',
     'GET /api/compare': 'Compare the first N models at a workload. Query: limit (1-50), plus any /api/decide workload param except model. Caps at 50 rows and says so via truncated + catalogTotal.',
     'GET /api/models': 'The full model catalog with dimensions (size, context, license, modality, cutoff) and live input/output pricing with provider spread. Count is in the response, not in this description — it changes.',
