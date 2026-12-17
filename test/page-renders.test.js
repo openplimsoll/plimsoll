@@ -116,6 +116,60 @@ describe('the built app runs in a browser', { skip }, () => {
     }
   })
 
+  test('the headline sentence states the workload the page is costing', async () => {
+    // THE PATH A RECIPIENT ACTUALLY REACHES. The sentence above the two figures is
+    // the only statement of what is being priced, and it is composed inside Answer
+    // from props Decide supplies — so a fix to Answer alone is dormant. Driving it
+    // from a URL is the only check that both halves are wired: it failed before
+    // Decide passed inputMode, with Answer already fixed.
+    //
+    // The peak and duty come from the query string, and the figure the verdict
+    // prices is computed here from those same two numbers rather than read off the
+    // page, so the two halves of the block are compared against an outside
+    // arithmetic rather than against each other.
+    const peak = 50000
+    const duty = 10
+    const tokensPerMonth = peak * (duty / 100) * 43200   // 216.0M
+    const expected = (tokensPerMonth / 1e6).toFixed(1) + 'M'
+
+    await browser.goto(`${BASE}/?model=llama-70b&mode=peak&peak=${peak}&duty=${duty}`)
+    const text = () => browser.evaluate(
+      `[document.querySelector('.answer-sentence')?.innerText || '',
+        document.querySelector('.ans-verdict-why')?.innerText || '']`
+    )
+    let [sentence, why] = await text()
+
+    assert.ok(sentence.length > 20, `the headline sentence is empty: "${sentence}"`)
+    assert.doesNotMatch(sentence, /requests a day/,
+      `peak mode prices no requests-a-day figure, yet the page asserts one: "${sentence}"`)
+    assert.match(sentence, /a peak of 50\.0K tokens a minute/, `got: "${sentence}"`)
+    assert.match(sentence, /10% duty/, `got: "${sentence}"`)
+    // The 69x contradiction from #98: the sentence said 15.0B, the line beneath it
+    // said 216.0M, and both were on screen at once.
+    assert.ok(why.includes(expected),
+      `the verdict prices ${expected} tokens a month; the block reads "${sentence}" / "${why}"`)
+    // Editing a figure that feeds nothing is the same lie in a control: the
+    // requests editor and the traffic-shape select are gone in peak mode.
+    const controls = await browser.evaluate(
+      `document.querySelectorAll('.answer-sentence input, .answer-sentence select').length`
+    )
+    assert.equal(controls, 3,
+      `peak mode should leave only in / out / model editable, found ${controls} controls`)
+
+    // And the other branch still describes itself, so this cannot pass by the page
+    // having lost the requests phrasing everywhere. The requests figure lives in an
+    // <input>, which innerText does not report, so it is read off the control.
+    await browser.goto(`${BASE}/?model=llama-70b&req=250000`)
+    ;[sentence, why] = await text()
+    assert.match(sentence, /requests a day/, `got: "${sentence}"`)
+    const stated = await browser.evaluate(
+      `document.querySelector('.answer-sentence input')?.value || ''`
+    )
+    assert.equal(stated, '250000', 'the requests editor should hold the shared figure')
+
+    noErrors('reading the headline sentence in both input modes')
+  })
+
   test('every tab opens', async () => {
     await browser.goto(`${BASE}/`)
     for (const tab of ['The chain', 'Paper']) {
