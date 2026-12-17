@@ -20,6 +20,70 @@
 // its own it starts disagreeing with the paper, which is this repository's named
 // failure mode.
 
+// How one edit on the budget page becomes the state it shares with Estimate.
+//
+// This lives here rather than in the view because the view got it wrong in both
+// directions at once, and both failures were failures of *input* rather than of
+// arithmetic — which is the same mistake as re-deriving a price, one step earlier.
+//
+//   Fields this page has no control for are carried through untouched. They
+//   arrived in somebody's link and belong to whoever sent it. Rebuilding the state
+//   from the defaults instead dropped precision, cache, batch and the sovereignty
+//   requirement — a compliance constraint, not a preference — and then wrote the
+//   truncated version back over the address bar.
+//
+//   A workload shape owns more than the resident context and prefix reuse that
+//   calculateEstimate reads off the shape object. It also owns avgIn, avgOut and
+//   peakiness, which Decide.jsx's selector sets the moment the shape moves. A page
+//   that leaves those behind prices a different workload under the same shape name
+//   — and the two pages then publish different costs for the same named shape.
+//
+// `shapes` is a parameter rather than an import so this file goes on depending on
+// nothing: every figure here still arrives from somewhere else.
+export function applyBudgetEdit(state, patch, shapes = []) {
+  const next = { ...state, ...patch }
+  // Only on an actual change, so a link that states its own token sizes keeps them.
+  if (patch.shapeId != null && patch.shapeId !== state.shapeId) {
+    const shape = shapes.find((s) => s.id === patch.shapeId)
+    if (shape) {
+      next.avgIn = shape.avgIn
+      next.avgOut = shape.avgOut
+      next.peakiness = shape.peakiness
+    }
+  }
+  return next
+}
+
+// Owning, expressed as the money actually falls due.
+//
+// modelEconomics reports `selfHostMonthly` with the amortised purchase already
+// inside it — (capex - residual)/amortMonths, plus overhead on that share. That is
+// the right number for a cost per token and the wrong one for this page, which
+// charges capex up front as well: `upfront + monthly x T` then pays for the
+// hardware twice, and at the 240-month horizon the input allows, nearly eight times.
+//
+// THE MODELLING CHOICE IS CASH, NOT ACCOUNTING. "Up front" here means money that
+// has to exist on day one, which is the distinction this whole page was built to
+// make, so the purchase is charged once at month zero and the monthly is what it
+// costs to run the fleet afterwards: power, space, people, and the overhead on
+// those. Both terms come out of the breakdown modelEconomics already returns.
+//
+// Residual value is not credited back at the end of the horizon. It is zero by
+// default (RESIDUAL_VALUE, and deliberately so), and a resale cheque in month T is
+// a different cash line from a cheaper month — smearing it across the horizon
+// would reintroduce exactly the amortisation this function exists to undo.
+export function ownCashflow(own) {
+  const { compute = 0, power = 0, space = 0, personnel = 0, overhead = 0 } = own.breakdown || {}
+  const baseOpex = compute + power + space + personnel
+  // Overhead is a flat percentage of baseOpex in the cost model, so the part of it
+  // that belongs to the amortised purchase is compute's share of baseOpex.
+  const capexOverhead = baseOpex > 0 ? overhead * (compute / baseOpex) : 0
+  return {
+    upfront: own.capex,
+    monthly: Math.max(0, own.selfHostMonthly - compute - capexOverhead)
+  }
+}
+
 // Two tests, and the gap between them is the whole point.
 //
 //   cashflow-feasible — you can actually pay for it as it falls due. Capex has to

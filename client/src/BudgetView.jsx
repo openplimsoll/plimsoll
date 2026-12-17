@@ -2,8 +2,8 @@ import React, { useMemo, useState, useEffect, useRef } from 'react'
 import { pricedModels, pricedGpus, servingPrecisionFor } from './hwdata.js'
 import { WORKLOAD_SHAPES } from './hwcalc.js'
 import { calculateEstimate } from './estimate.js'
-import { budgetPlan, budgetVerdict, cumulative } from './budget.js'
-import { decodeEstimateSearch, encodeEstimateSearch, ESTIMATE_DEFAULTS } from './urlState.js'
+import { budgetPlan, budgetVerdict, cumulative, applyBudgetEdit, ownCashflow } from './budget.js'
+import { decodeEstimateSearch, encodeEstimateSearch } from './urlState.js'
 
 // The budget question, given its own page.
 //
@@ -30,24 +30,23 @@ export default function BudgetView({ feed, gpuFeed, orInfo }) {
     () => decodeEstimateSearch(typeof window !== 'undefined' ? window.location.search : ''),
     []
   )
-  const [modelId, setModelId] = useState(initial.modelId)
-  const [shapeId, setShapeId] = useState(initial.shapeId)
-  const [dailyRequests, setDailyRequests] = useState(initial.dailyRequests)
-  const [capitalNow, setCapitalNow] = useState(initial.capitalNow)
-  const [monthlyBudget, setMonthlyBudget] = useState(initial.monthlyBudget)
-  const [horizonMonths, setHorizonMonths] = useState(initial.horizonMonths)
+  // ONE object, holding every field the link carries rather than the six this page
+  // has controls for. The rest pass through untouched — see applyBudgetEdit.
+  const [state, setState] = useState(initial)
+  const edit = (patch) => setState((s) => applyBudgetEdit(s, patch, WORKLOAD_SHAPES))
   const [copied, setCopied] = useState(null)
+
+  const { inputMode, dailyRequests, capitalNow, monthlyBudget, horizonMonths } = state
 
   const models = useMemo(() => pricedModels(feed), [feed])
   const gpu = useMemo(() => pricedGpus(gpuFeed).find((g) => g.id === 'h100'), [gpuFeed])
-  const model = models.find((m) => m.id === modelId) || models[0]
-  const shape = WORKLOAD_SHAPES.find((s) => s.id === shapeId) || WORKLOAD_SHAPES[0]
+  const model = models.find((m) => m.id === state.modelId) || models[0]
+  const shape = WORKLOAD_SHAPES.find((s) => s.id === state.shapeId) || WORKLOAD_SHAPES[0]
 
-  const urlState = useMemo(() => ({
-    ...ESTIMATE_DEFAULTS,
-    modelId: model?.id, shapeId: shape.id, inputMode: 'requests', dailyRequests,
-    capitalNow, monthlyBudget, horizonMonths
-  }), [model?.id, shape.id, dailyRequests, capitalNow, monthlyBudget, horizonMonths])
+  const urlState = useMemo(
+    () => ({ ...state, modelId: model?.id || state.modelId, shapeId: shape.id }),
+    [state, model?.id, shape.id]
+  )
 
   // Keep the address bar honest, without stacking history entries on every keystroke.
   const mounted = useRef(false)
@@ -57,22 +56,29 @@ export default function BudgetView({ feed, gpuFeed, orInfo }) {
     window.history.replaceState(null, '', window.location.pathname + qs + window.location.hash)
   }, [urlState])
 
+  // Every workload input comes from `state`, which means from the link. Pinning any
+  // of them to a default here is what made this page price a different workload
+  // from the one Estimate was showing for the same URL.
   const calc = useMemo(() => {
     if (!model || !gpu) return null
-    const precision = servingPrecisionFor(model, orInfo?.servingPrecision?.[model.id]).id
+    const native = servingPrecisionFor(model, orInfo?.servingPrecision?.[model.id]).id
     return calculateEstimate({
-      model, gpu, precision, shape, inputMode: 'requests',
-      dailyRequests, avgIn: ESTIMATE_DEFAULTS.avgIn, avgOut: ESTIMATE_DEFAULTS.avgOut,
-      peakiness: ESTIMATE_DEFAULTS.peakiness, rawPeak: ESTIMATE_DEFAULTS.rawPeak,
-      rawDuty: ESTIMATE_DEFAULTS.rawDuty, cacheHitPct: 0, batchPct: 0, sovereign: false
+      model, gpu, precision: state.precisionOverride || native, shape,
+      inputMode: state.inputMode, dailyRequests: state.dailyRequests,
+      avgIn: state.avgIn, avgOut: state.avgOut, peakiness: state.peakiness,
+      rawPeak: state.rawPeak, rawDuty: state.rawDuty,
+      cacheHitPct: state.cacheHitPct, batchPct: state.batchPct, sovereign: state.sovereign
     })
-  }, [model, gpu, shape, dailyRequests, orInfo])
+  }, [model, gpu, shape, state, orInfo])
 
   if (!calc) return <p className="muted">Loading prices…</p>
 
   const { e, own, rent } = calc
+  // Owning is the only option whose money does not fall due evenly, so it is the
+  // only one that needs splitting apart before the horizon arithmetic sees it.
+  const ownCash = ownCashflow(own)
   const options = [
-    { id: 'own', label: 'Own the GPUs', upfront: own.capex, monthly: own.selfHostMonthly, ceilingPerDay: e.breakEvenExceedsCapacity ? null : e.fleetCeilingPerDay },
+    { id: 'own', label: 'Own the GPUs', upfront: ownCash.upfront, monthly: ownCash.monthly, ceilingPerDay: e.breakEvenExceedsCapacity ? null : e.fleetCeilingPerDay },
     { id: 'rent', label: 'Rent the GPUs', upfront: 0, monthly: rent.selfHostMonthly, ceilingPerDay: e.breakEvenExceedsCapacity ? null : e.fleetCeilingPerDay },
     { id: 'api', label: 'Neocloud API', upfront: 0, monthly: e.apiMonthly, meteredPer1M: e.apiPer1M }
   ]
@@ -80,6 +86,11 @@ export default function BudgetView({ feed, gpuFeed, orInfo }) {
   const plan = budgetPlan({ options, capitalNow, monthlyBudget, horizonMonths })
   const verdict = budgetVerdict(plan, money)
   const shareUrl = `${window.location.origin}${window.location.pathname}${encodeEstimateSearch(urlState)}`
+  // Said the way the link states it. A link in peak mode carries no request count
+  // at all, so reporting one would be inventing it.
+  const workloadSummary = inputMode === 'peak'
+    ? `${Number(state.rawPeak).toLocaleString('en-US')} tokens/min at peak, ${state.rawDuty}% duty`
+    : `${Number(dailyRequests).toLocaleString('en-US')} requests/day`
 
   // What somebody forwards internally. Leads with the sentence, carries the table,
   // and keeps the as-of date and the link — a budget pasted into a thread without
@@ -93,7 +104,7 @@ export default function BudgetView({ feed, gpuFeed, orInfo }) {
     '|---|---|---|---|---|',
     ...plan.options.map((o) => `| ${o.label} | ${o.upfront > 0 ? money(o.upfront) : '—'} | ${money(o.monthly)} | ${money(o.totalOverHorizon)} | ${o.cashflowFeasible ? 'yes' : (o.blockedBy === 'capital' ? `needs ${money(o.capitalShort)} capital` : `${money(o.runRateShort)}/mo over`)} |`),
     '',
-    `Workload: ${Number(dailyRequests).toLocaleString('en-US')} requests/day, ${shape.label || shape.id}.`,
+    `Workload: ${workloadSummary}, ${shape.label || shape.id}.`,
     `Budget: ${money(capitalNow)} capital, ${money(monthlyBudget)}/month, ${horizonMonths} months.`,
     `Prices as of ${feed?.asOf || 'unknown'}. Owned hardware is amortised to zero — no resale modelled. No cost of capital modelled.`,
     `Reproduce: ${shareUrl}`
@@ -121,36 +132,57 @@ export default function BudgetView({ feed, gpuFeed, orInfo }) {
       <section className="panel bv-inputs">
         <label>
           <span>Model</span>
-          <select value={model.id} onChange={(ev) => setModelId(ev.target.value)}>
+          <select value={model.id} onChange={(ev) => edit({ modelId: ev.target.value })}>
             {models.slice(0, 30).map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
           </select>
         </label>
         <label>
           <span>Workload shape</span>
-          <select value={shape.id} onChange={(ev) => setShapeId(ev.target.value)}>
+          <select value={shape.id} onChange={(ev) => edit({ shapeId: ev.target.value })}>
             {WORKLOAD_SHAPES.map((s) => <option key={s.id} value={s.id}>{s.label || s.id}</option>)}
           </select>
+          <small>
+            {shape.avgIn.toLocaleString()} in / {shape.avgOut.toLocaleString()} out per request,
+            peak {shape.peakiness}x. Changing the shape moves all of them.
+          </small>
         </label>
-        <label>
-          <span>Requests per day</span>
-          <input type="number" min="0" step="10000" value={dailyRequests}
-            onChange={(ev) => setDailyRequests(Math.max(0, +ev.target.value || 0))} />
-        </label>
+        {inputMode === 'requests' ? (
+          <label>
+            <span>Requests per day</span>
+            <input type="number" min="0" step="10000" value={dailyRequests}
+              onChange={(ev) => edit({ dailyRequests: Math.max(0, +ev.target.value || 0) })} />
+          </label>
+        ) : (
+          // The link stated the workload as a peak rather than a request count, and
+          // it carries no request count to fall back on.
+          <>
+            <label>
+              <span>Peak tokens per minute</span>
+              <input type="number" min="0" step="10000" value={state.rawPeak}
+                onChange={(ev) => edit({ rawPeak: Math.max(0, +ev.target.value || 0) })} />
+            </label>
+            <label>
+              <span>Duty cycle (%)</span>
+              <input type="number" min="1" max="100" step="5" value={state.rawDuty}
+                onChange={(ev) => edit({ rawDuty: Math.min(100, Math.max(1, +ev.target.value || 1)) })} />
+            </label>
+          </>
+        )}
         <label>
           <span>Capital available now</span>
           <input type="number" min="0" step="10000" value={capitalNow}
-            onChange={(ev) => setCapitalNow(Math.max(0, +ev.target.value || 0))} />
+            onChange={(ev) => edit({ capitalNow: Math.max(0, +ev.target.value || 0) })} />
           <small>Often zero, and that is the point.</small>
         </label>
         <label>
           <span>Budget per month</span>
           <input type="number" min="0" step="1000" value={monthlyBudget}
-            onChange={(ev) => setMonthlyBudget(Math.max(0, +ev.target.value || 0))} />
+            onChange={(ev) => edit({ monthlyBudget: Math.max(0, +ev.target.value || 0) })} />
         </label>
         <label>
           <span>Horizon (months)</span>
           <input type="number" min="1" max="240" step="6" value={horizonMonths}
-            onChange={(ev) => setHorizonMonths(Math.min(240, Math.max(1, +ev.target.value || 1)))} />
+            onChange={(ev) => edit({ horizonMonths: Math.min(240, Math.max(1, +ev.target.value || 1)) })} />
         </label>
       </section>
 
@@ -198,6 +230,12 @@ export default function BudgetView({ feed, gpuFeed, orInfo }) {
                 ))}
               </tbody>
             </table>
+            <p className="muted small">
+              Owning is charged once, on day one. Its per-month figure is what the
+              fleet costs to run after that — power, space, people and overhead —
+              not the purchase divided by an amortisation window. Charging both
+              would bill the hardware twice across the horizon.
+            </p>
           </section>
 
           <section className="panel">
