@@ -155,8 +155,10 @@ export function gpusNeeded(model, gpu, precision, serving) {
 //
 // Now sourced from published benchmarks rather than a step function — see
 // throughput.js. The important behavioural change: this NO LONGER multiplies by
-// GPU count. Measured data shows tensor parallelism buys capacity to fit a model,
-// not speed, so eight GPUs deliver roughly what one does.
+// GPU count. Published benchmarks show aggregate throughput scaling far less than
+// GPU count, so eight GPUs deliver roughly what one does. Not "measured": the
+// anchors are third-party, and the no-GPU-count behaviour is the modelling
+// assumption §6 defends rather than a result this project ran (#35).
 export function aggTokPerSec(model, gpu, precision, numGpus) {
   return throughputFor({
     activeB: model.active,
@@ -446,17 +448,20 @@ export function apiPricing(price, { monthlyTokens, outputShare, cacheHitPct = 0,
 
 // GPUs to MEET PEAK demand.
 //
-// Restructured once the benchmarks showed tensor parallelism does not add
-// throughput. You scale a serving fleet in two independent directions:
+// Restructured once the published benchmarks showed aggregate throughput scaling
+// far less than GPU count. You scale a serving fleet in two independent directions:
 //
-//   WIDTH    — GPUs per replica, set purely by VRAM fit. Splitting a model
-//              across more GPUs lets it fit; it does not make it faster.
-//   REPLICAS — full copies of the model. THIS is how throughput scales. Each
-//              replica adds its own tokens/sec and its own GPU bill.
+//   WIDTH    — GPUs per replica, set by VRAM fit. Splitting a model across more
+//              GPUs does make each user's tokens arrive faster, because decode is
+//              bandwidth-bound and the weight read is shared (§6, narrowed) — but
+//              the replica's AGGREGATE tokens/sec barely moves, so width is not
+//              how you serve more traffic.
+//   REPLICAS — full copies of the model. THIS is how aggregate throughput scales.
+//              Each replica adds its own tokens/sec and its own GPU bill.
 //
-// The old code grew a single fleet until it was fast enough, which silently
-// assumed width bought speed. It doesn't, and modelling it that way understated
-// the hardware a real deployment needs.
+// The old code grew a single fleet until it was fast enough, which silently assumed
+// width bought aggregate throughput. It does not, and modelling it that way
+// understated the hardware a real deployment needs.
 export function gpusForDemand(model, gpu, precision, peakTokPerMin, serving) {
   const gpusPerReplica = gpusNeeded(model, gpu, precision, serving)
   const replicaTokMin = aggTokPerSec(model, gpu, precision, gpusPerReplica) * 60

@@ -83,15 +83,30 @@ const files = [
   ...SEARCH_FILES.map((f) => join(ROOT, f))
 ].filter((f) => !EXEMPT.has(relative(ROOT, f).replace(/\\/g, '/')))
 
+// #90 turned up two survivors that had not changed a word of a banned phrase: the
+// Chain tab wrote one in capitals, and a comment in throughput.js wrapped one across
+// two lines. A case-sensitive `includes` on the raw text reported clean for both, so
+// the guard looked green for months while the claim was on screen. Match
+// case-insensitively, and let each space in a phrase stand for whatever separates the
+// words in the file — a line break and the `//`, `*` or `#` leading the next line
+// included. The phrases are literal prose; escaping their punctuation is the only
+// metacharacter work this needs. It still cannot catch an inserted word.
+const scannerFor = (phrase) =>
+  new RegExp(phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ +/g, '[\\s*/#]+'), 'i')
+
 describe('the app says nothing the paper has retracted', () => {
   for (const { phrase, why, say } of RETRACTED) {
     test(`retracted: "${phrase}"`, () => {
+      const scanner = scannerFor(phrase)
       const hits = []
       for (const f of files) {
         let text
         try { text = readFileSync(f, 'utf8') } catch { continue }
-        if (!text.includes(phrase)) continue
-        const line = text.split('\n').findIndex((l) => l.includes(phrase)) + 1
+        const at = text.search(scanner)
+        if (at < 0) continue
+        // Report where the phrase starts, which is the line to go and read even
+        // when the rest of it wrapped onto the next one.
+        const line = text.slice(0, at).split('\n').length
         hits.push(`${relative(ROOT, f)}:${line}`)
       }
       assert.deepEqual(hits, [],
