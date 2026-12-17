@@ -84,6 +84,32 @@ remaining 39. They now drive fleet size directly, so an error there is no longer
 **Grade:** `published` for 16, `estimate` for 39. (The `KV_ARCH` table has 18 rows, two of which — the DeepSeek pair — carry their own `estimate` basis, so counting rows would report 18 published and overstate the evidence. Count grades, not rows; an earlier version of this line counted rows and said 17.) **What would settle it:** one model
 card, four numbers, one citation, per model. [Issue #9](https://github.com/openplimsoll/plimsoll/issues/9) — the highest-value contribution requiring no knowledge of the codebase.
 
+## A-4b · A replica holds an even share of the fleet's concurrency
+
+Concurrency is derived once, for the whole deployment (A-1). A fleet of `ρ` replicas
+sizes each one's KV cache for `⌈N/ρ⌉` requests — its share, evenly divided. **Real
+routing does not divide evenly.** Hash or least-loaded balancing skews, cache-aware
+routing skews *deliberately* by sending a conversation back to the replica holding its
+prefix (A-8 notes the same mechanism from the other side), and a replica receiving more
+than its share needs more memory than this grants it. No headroom is added for that.
+
+This entry exists because the previous assumption was worse and unstated: every replica
+was sized for the **entire** fleet's concurrency, and the fleet then bought one such
+replica per replica. It survived because it is identically zero at one replica, which
+is five of the six rows in §5.1 and every row in §5's Table 1. The sixth cost twenty
+GPUs where twelve serve the traffic, and the correction is recorded in §5.1 and §10
+rather than quietly applied.
+
+Two further things this sizing does not do. It does not enforce that a replica can
+actually *decode* the streams it holds memory for — the bound is `τ/P` streams, it is
+not imposed, and the catalogue's worst case sits at 99.6% of it, so the margin is real
+but thin. And it assumes replicas are interchangeable: no spare, no draining replica,
+no partial rollout holding two model versions at once.
+
+**Grade:** `estimate`. **What would settle it:** a measured arrival-to-replica
+distribution from a real load balancer — a p95:mean ratio of requests per replica is
+enough to turn the even split into a sized headroom factor.
+
 ## A-5 · Facilities and staffing defaults are single global figures
 
 `kwhCost: 0.12`, `pue: 1.3`, `overheadPct: 15`, `personnelMonthly: 3000`,
