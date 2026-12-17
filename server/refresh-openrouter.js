@@ -1,27 +1,37 @@
 // WEEKLY BATCH: pull OpenRouter into a committed snapshot.
 //
-// Run: npm run refresh:openrouter        (all catalog models)
-//      npm run refresh:openrouter -- 10  (first 10 only — quick smoke test)
+// Run: npm run refresh:openrouter          (all catalog models)
+//      npm run refresh:openrouter -- 10    (first 10 only — quick smoke test)
+//      npm run refresh:openrouter -- --force  (write even if coverage collapsed)
 //
 // Writes server/openrouter-snapshot.json, which is the ONLY thing the running
 // server reads. Committing the output means the app never depends on OpenRouter
 // being reachable at request time, and it works on hosts that sleep.
 //
+// Needs OPENROUTER_API_KEY. Without it the run still succeeds and still writes,
+// but throughput30m and latency30m come back null on every provider — which is
+// why the write goes through snapshot-guard.js rather than straight to disk.
+//
 // Cost: 2 list calls + one call per catalog model (~55), paced to stay polite.
 
-import { writeFile } from 'node:fs/promises'
 import { MODELS } from '../client/src/hwdata.js'
 import {
   fetchModels, fetchProviders, fetchEndpoints, resolveOrId,
   quantizationSummary, SNAPSHOT_PATH, REFRESH_DAYS
 } from './openrouter.js'
+import { writeSnapshotGuarded } from './snapshot-guard.js'
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const today = () => new Date().toISOString().slice(0, 10)
 
 async function main() {
-  const limit = Number(process.argv[2]) || Infinity
+  const args = process.argv.slice(2)
+  const force = args.includes('--force')
+  const limit = Number(args.find((a) => !a.startsWith('-'))) || Infinity
   console.log('Refreshing OpenRouter snapshot...\n')
+  if (!process.env.OPENROUTER_API_KEY) {
+    console.log('  no OPENROUTER_API_KEY — throughput and latency will come back null\n')
+  }
 
   const [models, providers] = await Promise.all([fetchModels(), fetchProviders()])
   console.log(`  models:    ${models.count}`)
@@ -73,7 +83,10 @@ async function main() {
     unmatched
   }
 
-  await writeFile(SNAPSHOT_PATH, JSON.stringify(snapshot, null, 2))
+  // Not writeFile: a refresh that lost a field it already had is a regression,
+  // and this is the only place that can refuse it before it reaches disk.
+  console.log('')
+  await writeSnapshotGuarded(SNAPSHOT_PATH, snapshot, { force })
 
   console.log(`\n  matched ${snapshot.counts.catalogMatched}/${snapshot.counts.catalogTotal} catalog models`)
   console.log(`  ${snapshot.counts.mixedPrecisionModels} are served at MORE THAN ONE precision (blended medians are not like-for-like)`)

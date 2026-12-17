@@ -24,7 +24,12 @@ import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
-export const SNAPSHOT_PATH = join(__dirname, 'openrouter-snapshot.json')
+// Overridable only so the weekly refresh can be exercised end to end against a
+// scratch file — the guard that refuses a degraded snapshot is worth nothing if
+// the only way to test it is to overwrite the committed one. Nothing in the
+// running server sets this; unset, it is the committed path it always was.
+export const SNAPSHOT_PATH = process.env.OPENROUTER_SNAPSHOT_PATH
+  || join(__dirname, 'openrouter-snapshot.json')
 
 const BASE = 'https://openrouter.ai/api/v1'
 export const REFRESH_DAYS = 7

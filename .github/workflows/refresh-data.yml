@@ -63,36 +63,18 @@ jobs:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
         run: npm run refresh:openrouter
 
-      # A snapshot that lost a field it already had is a regression, not a refresh,
-      # and a missing key is only the likeliest cause. Compare coverage against the
-      # file being replaced and refuse the trade. The deeper guard belongs in
-      # server/refresh-openrouter.js, so that `npm run refresh:openrouter` refuses
-      # by itself off CI too; this is the half that lives here.
+      # The refresh above already refuses to write a degraded snapshot — the guard
+      # lives in server/snapshot-guard.js precisely so that a hand-run refresh
+      # refuses too. This step runs the same module a second time, against the copy
+      # kept aside, so that a --force, or a regression in the script's wiring, still
+      # cannot reach `git push`. Same code, so the two cannot drift into two
+      # different opinions about what a degraded snapshot is.
       - name: Refuse a snapshot that strips throughput it already had
         env:
           BEFORE_SNAPSHOT: /tmp/openrouter-snapshot-before.json
           AFTER_SNAPSHOT: server/openrouter-snapshot.json
         run: |
-          node -e "
-            const { readFileSync } = require('node:fs');
-            const load = (p) => JSON.parse(readFileSync(p, 'utf8'));
-            const covered = (snap, field) => Object.values(snap.endpoints || {})
-              .flatMap((e) => e.providers || [])
-              .filter((p) => typeof p[field] === 'number').length;
-            const before = load(process.env.BEFORE_SNAPSHOT);
-            const after = load(process.env.AFTER_SNAPSHOT);
-            for (const field of ['throughput30m', 'latency30m']) {
-              const had = covered(before, field);
-              const has = covered(after, field);
-              console.log(field + ': ' + had + ' endpoints before, ' + has + ' after');
-              // Half is an assumed floor, not a measured one. Providers genuinely
-              // come and go between weekly runs; a key that stopped being passed
-              // takes the field to zero on every endpoint at once.
-              if (had > 0 && has < had / 2) {
-                throw new Error('refusing to commit: ' + field + ' collapsed from ' + had + ' endpoints to ' + has + ' — an unauthenticated refresh strips this field, so check OPENROUTER_API_KEY is set');
-              }
-            }
-          "
+          node server/snapshot-guard.js "$BEFORE_SNAPSHOT" "$AFTER_SNAPSHOT"
 
       - name: Refresh offline price fallback
         run: npm run refresh:snapshot

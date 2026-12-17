@@ -7,8 +7,10 @@
 // snapshot with one that un-corrected §13 in the product. It succeeded while doing it.
 //
 // There is deliberately no YAML dependency in this tree, so the workflow is read as
-// text and its guard is executed as the runner would execute it: the shell line is
-// run against fixture snapshots, which is the only way to know the guard guards.
+// text. What the guard step DOES is tested in refresh-openrouter-guard.test.js,
+// against the module both it and the refresh script call; what is tested here is
+// that the step's own shell line reaches that module, which is the half of the wiring
+// a unit test of the module cannot see.
 
 import { test, describe } from 'node:test'
 import assert from 'node:assert/strict'
@@ -16,10 +18,10 @@ import { readFileSync, writeFileSync, mkdtempSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
-const WORKFLOW = readFileSync(
-  new URL('../.github/workflows/refresh-data.yml', import.meta.url), 'utf8'
-)
+const ROOT = fileURLToPath(new URL('..', import.meta.url))
+const WORKFLOW = readFileSync(join(ROOT, '.github/workflows/refresh-data.yml'), 'utf8')
 
 // Steps are the only thing indented by exactly six spaces and a bullet; comments and
 // script lines inside a run block are indented deeper.
@@ -37,8 +39,8 @@ function runBlock(name) {
   return body
 }
 
-// One endpoint carrying throughput and latency, or carrying neither — which is what
-// an unauthenticated refresh produces.
+// One provider record carrying throughput and latency, or carrying neither — which
+// is what an unauthenticated refresh produces.
 const snapshot = (populated, endpoints) => ({
   endpoints: Object.fromEntries(
     Array.from({ length: endpoints }, (_, i) => [`model-${i}`, {
@@ -53,13 +55,16 @@ const snapshot = (populated, endpoints) => ({
 
 const TMP = mkdtempSync(join(tmpdir(), 'plimsoll-refresh-'))
 
-function runGuard(before, after) {
+// Executes the guard step as the runner would: its actual shell line, from the
+// repository root, with only the env the step declares.
+function runGuardStep(before, after) {
   const beforePath = join(TMP, 'before.json')
   const afterPath = join(TMP, 'after.json')
   writeFileSync(beforePath, JSON.stringify(before))
   writeFileSync(afterPath, JSON.stringify(after))
   return spawnSync('/bin/sh', ['-c', runBlock('Refuse a snapshot that strips throughput it already had')], {
     encoding: 'utf8',
+    cwd: ROOT,
     env: { ...process.env, BEFORE_SNAPSHOT: beforePath, AFTER_SNAPSHOT: afterPath }
   })
 }
@@ -72,35 +77,33 @@ describe('the scheduled OpenRouter refresh cannot degrade the committed snapshot
     )
   })
 
+  test('the guard step runs the same module the refresh script writes through', () => {
+    assert.match(runGuardStep(snapshot(true, 3), snapshot(true, 3)).stdout, /throughput30m: 3\/3/)
+    assert.match(
+      runBlock('Refuse a snapshot that strips throughput it already had'),
+      /node server\/snapshot-guard\.js/,
+      'the step has grown a second copy of the rules, which can disagree with the first'
+    )
+  })
+
   test('a refresh that strips throughput from every endpoint fails the job', () => {
-    const result = runGuard(snapshot(true, 30), snapshot(false, 30))
+    const result = runGuardStep(snapshot(true, 30), snapshot(false, 30))
     assert.notEqual(result.status, 0, 'the guard accepted a null-stripped snapshot')
     assert.match(result.stderr, /throughput30m/)
     assert.match(result.stderr, /OPENROUTER_API_KEY/)
   })
 
   test('a refresh that keeps its coverage is committed', () => {
-    const result = runGuard(snapshot(true, 30), snapshot(true, 31))
+    const result = runGuardStep(snapshot(true, 30), snapshot(true, 31))
     assert.equal(result.status, 0, result.stderr)
-    assert.match(result.stdout, /throughput30m: 30 endpoints before, 31 after/)
+    assert.match(result.stdout, /throughput30m: 30\/30 provider records \(100%\) before, 31\/31 provider records \(100%\) after/)
   })
 
-  test('ordinary churn — a provider leaving — is not treated as a collapse', () => {
-    const result = runGuard(snapshot(true, 30), snapshot(true, 27))
-    assert.equal(result.status, 0, result.stderr)
-  })
-
-  test('latency is guarded on its own terms, not inferred from throughput', () => {
-    const half = snapshot(true, 30)
-    for (const e of Object.values(half.endpoints)) e.providers[0].latency30m = null
-    const result = runGuard(snapshot(true, 30), half)
-    assert.notEqual(result.status, 0, 'the guard accepted a snapshot that lost latency')
-    assert.match(result.stderr, /latency30m/)
-  })
-
-  test('a first refresh, with nothing populated to lose, is allowed through', () => {
-    const result = runGuard(snapshot(false, 30), snapshot(false, 30))
-    assert.equal(result.status, 0, result.stderr)
+  test('the snapshot being replaced is kept aside for the guard to compare against', () => {
+    const kept = step('Keep the snapshot the refresh will replace')
+    const guard = step('Refuse a snapshot that strips throughput it already had')
+    const path = kept.match(/cp server\/openrouter-snapshot\.json (\S+)/)[1]
+    assert.match(guard, new RegExp(`BEFORE_SNAPSHOT: ${path}`))
   })
 })
 
