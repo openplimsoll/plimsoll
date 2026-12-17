@@ -13,8 +13,9 @@ import { dirname, join } from 'node:path'
 
 import { MODELS, KV_ARCH, pricedGpus, pricedModels, servingPrecisionFor } from '../client/src/hwdata.js'
 import {
-  kvBytesPerToken, vramBreakdown, vramNeed, gpusNeeded, deriveWorkload, deriveConcurrency,
-  decodeEquivalentTokens, correlationTax, temporalTax, modelEconomics, decomposeCost, PER_STREAM_DECODE
+  kvBytesPerToken, vramBreakdown, vramNeed, gpusNeeded, gpusForDemand, deriveWorkload, deriveConcurrency,
+  decodeEquivalentTokens, correlationTax, temporalTax, modelEconomics, decomposeCost, PER_STREAM_DECODE,
+  WORKLOAD_SHAPES
 } from '../client/src/hwcalc.js'
 import { throughputFor } from '../client/src/throughput.js'
 import { servingPrecisionMap } from '../server/openrouter.js'
@@ -86,6 +87,51 @@ describe('fleet sizing', () => {
     // vramNeed rounds the same quantity to whole gigabytes.
     assert.ok(Math.abs(b.total - vramNeed(model, 'fp8', serving)) <= 1,
       'vramNeed should be the rounded breakdown total')
+  })
+
+  // A request is in flight on exactly ONE replica, so its KV is held once. The
+  // model used to hand every replica the whole fleet's concurrency and then
+  // multiply by the replica count, which provisioned KV ρ times over. It is
+  // invisible at one replica — which is every other row in §5.1 — so this case is
+  // chosen because it needs two, and it asserts that it still does.
+  test('KV is provisioned once per fleet, not once per replica', () => {
+    const shape = WORKLOAD_SHAPES.find((s) => s.id === 'reasoning')
+    const wl = deriveWorkload({
+      dailyRequests: 500e6 / (shape.avgIn + shape.avgOut),
+      avgTokensIn: shape.avgIn, avgTokensOut: shape.avgOut, peakiness: shape.peakiness
+    })
+    const concurrency = deriveConcurrency({
+      peakTokPerMin: wl.peakTokPerMin, avgTokensIn: shape.avgIn, avgTokensOut: shape.avgOut
+    })
+    const work = decodeEquivalentTokens({
+      inTokens: 1 - wl.outputShare, outTokens: wl.outputShare, prefixReuse: shape.prefixReuse
+    })
+    const serving = { ctxTokens: shape.ctxTokens, concurrency }
+    const fleet = gpusForDemand(model, gpu, 'fp8', wl.peakTokPerMin * work, serving)
+
+    assert.ok(fleet.replicas > 1,
+      'this case must size more than one replica, or it cannot see the defect at all')
+
+    // The share of the fleet's concurrency one replica was sized for. A sizing
+    // that does not split concurrency at all gives each replica the fleet figure
+    // — the defect — so the fallback is what that case looks like, and the
+    // assertions below are what reject it. Without the fallback this test would
+    // fail on a missing property instead of on the arithmetic.
+    const perReplica = fleet.concurrencyPerReplica ?? concurrency
+    assert.ok(perReplica * fleet.replicas >= concurrency,
+      'the fleet must still hold every request that is in flight')
+
+    const kvFor = (conc) => vramBreakdown(model, 'fp8', { ...serving, concurrency: conc }).kv
+    const provisioned = kvFor(perReplica) * fleet.replicas
+    const fleetPeak = kvFor(concurrency)
+    // Splitting N requests over ρ replicas rounds up, so the fleet may carry up to
+    // one spare request's worth of KV per replica. Anything beyond that is the
+    // same cache bought twice.
+    const roundingSlack = (kvBytesPerToken(model, 'fp8', serving) * shape.ctxTokens * fleet.replicas) / 1e9
+    assert.ok(provisioned >= fleetPeak, 'the fleet must provision at least its peak KV')
+    assert.ok(provisioned <= fleetPeak + roundingSlack,
+      `aggregate KV ${provisioned.toFixed(0)}GB exceeds the fleet's peak ${fleetPeak.toFixed(0)}GB ` +
+      `across ${fleet.replicas} replicas — concurrency is being charged per replica`)
   })
 })
 
