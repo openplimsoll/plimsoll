@@ -31,7 +31,7 @@ const BLOCKS = [
     what: 'Convert fp16 weights to fp8 or fp4 so they read faster and take less memory, calibrate on real data so the smaller numbers still behave, then convert into whatever format your serving engine wants.',
     why: 'The speedup is a flag. Not degrading the model is the skill — and precision does not only buy throughput, it moves you across the memory boundary that decides how many GPUs you need at all.',
     evidence: 'fp8 2.0× · fp4 3.0×',
-    evidenceNote: 'measured on identical hardware',
+    evidenceNote: 'from one published run, and disputed',
     inherit: 'Providers pick and validate a precision per model. It is why the same model has a five-fold price spread across providers.',
     own: 'You choose, you calibrate, you own the quality regression when it goes wrong.'
   },
@@ -75,9 +75,9 @@ const BLOCKS = [
     tag: 'counterintuitive',
     line: 'Splitting a model costs more than you think.',
     what: 'Tensor parallelism to split a model across GPUs, pipeline parallelism to split it across stages, expert parallelism for mixture-of-experts — plus the collective communication that stitches them back together on every layer.',
-    why: 'The most misunderstood block in the chain. Splitting a model across GPUs does make each user\'s tokens arrive faster — decode is bandwidth-bound, and the weight read is shared — but aggregate throughput scales far less than the GPU count, so serving more traffic still means another replica. Measured: Qwen3 30B-A3B on one H100 serves 3,900 tok/s; Llama 70B on eight serves 2,800. You split a model to make it FIT, not to make it FAST. To serve more tokens you deploy another full replica and pay for it again.',
+    why: 'The most misunderstood block in the chain. Splitting a model across GPUs does make each user\'s tokens arrive faster — decode is bandwidth-bound, and the weight read is shared — but aggregate throughput scales far less than the GPU count, so serving more traffic still means another replica. Published vLLM benchmarks: Qwen3 30B-A3B on one H100 serves 3,900 tok/s; Llama 70B on eight serves 2,800. Fitting the model sets the minimum number of cards; above that the decision is a performance one, because spare memory becomes KV headroom and KV headroom becomes concurrency. To serve more tokens you deploy another full replica and pay for it again.',
     evidence: '8 GPUs ≈ 1 GPU',
-    evidenceNote: 'capacity ≫ speed',
+    evidenceNote: 'in aggregate — per-user decode is faster',
     inherit: 'The provider eats the parallelism tax across all their customers at once.',
     own: 'You pay it alone. A model needing four GPUs to fit costs roughly 4× for the same tokens.',
     live: 'tpt'
@@ -93,16 +93,21 @@ const BLOCKS = [
     inherit: 'Elastic. You pay per token and idle is free.',
     own: 'Fixed. You size for the busiest hour and pay for the quiet ones.'
   },
+  // This block used to headline a provider-uptime spread with a 27% floor. §8
+  // withdrew it: the floor rose sixty points in one quarter, so the feed cannot
+  // tell a tightening market from a transient outage caught in a weekly sample.
+  // Do not restore an uptime spread here — the argument now rests on hardware
+  // interrupt rate, which is published and does not move week to week.
   {
     id: 'reliability',
     name: 'Reliability',
     line: 'Health, drain, failover.',
     what: 'Health checks that catch a wedged GPU, graceful drain, rolling upgrades that do not sever in-flight token streams, failover when a node dies halfway through a generation.',
-    why: 'Streaming makes this harder than ordinary web serving — you cannot simply retry a request that has already delivered 200 tokens to a user. Observed 30-minute uptime across 205 provider-endpoints ranges from 27% to 100%, which tells you how much operational competence varies even among people doing this professionally.',
-    evidence: '27%–100%',
-    evidenceNote: 'observed provider uptime, same model',
+    why: 'Streaming makes this harder than ordinary web serving — you cannot simply retry a request that has already delivered 200 tokens to a user. This block used to be argued from how far provider uptime varies; that evidence moved by sixty points in a quarter and is too volatile to carry it. What does not move is the hardware: Meta reported roughly one unexpected interruption per 50,000 GPU-hours, and a single eight-GPU node serving for a year is over 70,000 GPU-hours. One replica is therefore more likely than not to be interrupted inside a year, which is why availability costs a spare rather than a procedure.',
+    evidence: '1 fault / 50,000 GPU-h',
+    evidenceNote: 'and one node-year is over 70,000',
     inherit: 'Someone else carries the pager.',
-    own: 'You carry the pager.'
+    own: 'You carry the pager — and the spare, which this calculator does not buy for you by default.'
   },
   {
     id: 'economics',
