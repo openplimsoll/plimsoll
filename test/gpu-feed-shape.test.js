@@ -69,10 +69,15 @@ const { render, liveStatus, feedBackedLayers, ownEstimateLayers } =
   await import('data:text/javascript;base64,' + Buffer.from(BUNDLE).toString('base64'))
 
 // Rendered markup, as a reader sees it: tags dropped, entities back to characters.
+//
+// One pass over all of them, not a chain of replacements. A chain that decodes
+// `&amp;` in one step and `&#x27;` in another turns `&amp;#x27;` into an
+// apostrophe the markup never contained — the text would then differ from what
+// the page shows, which is the one thing this helper must not do.
+const ENTITIES = { '&#x27;': "'", '&quot;': '"', '&lt;': '<', '&gt;': '>', '&nbsp;': ' ', '&amp;': '&' }
 const textOf = (html) => html
   .replace(/<[^>]+>/g, ' ')
-  .replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, '&')
-  .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&nbsp;/g, ' ')
+  .replace(/&(?:#x27|quot|lt|gt|nbsp|amp);/g, (m) => ENTITIES[m])
   .replace(/\s+/g, ' ').trim()
 
 // Every ISO date the text claims, however it is phrased.
