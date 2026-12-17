@@ -38,6 +38,10 @@ import { SOURCE_LAYERS } from '../client/src/sources.js'
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const paper = readFileSync(join(ROOT, 'docs', 'from-free-weights-to-reliable-tokens.md'), 'utf8')
 const golden = readFileSync(join(ROOT, 'test', 'golden', 'paper-figures.txt'), 'utf8')
+// The whitepaper restates several of the paper's headline figures in its own
+// words, and drifts separately from them. Read here so a claim carried by both
+// documents can be checked in both.
+const whitepaper = readFileSync(join(ROOT, 'docs', 'whitepaper.md'), 'utf8')
 
 // The transcript's two Gemma rows. Picked because this model is the one that moved,
 // and because it is the only row whose precision is contested by the feed.
@@ -126,6 +130,30 @@ describe('the paper agrees with the script that generates its tables', () => {
     for (const m of paper.matchAll(/the remaining (\d+) fall back to model card \((\d+)\), then to a release-generation heuristic \((\d+)\)/g)) {
       assert.deepEqual([+m[1], +m[2], +m[3]], [notObserved, basis.published, basis.estimate])
     }
+  })
+
+  test('the single-H100 count in prose matches the one the script counts', () => {
+    // §8's lead lever, and the most-cited catalogue count in the paper. PR #83
+    // regenerated the transcript to 20 (36%) and the prose was never chased, so
+    // both documents — and both PDFs rebuilt from them — went on publishing 21
+    // (38%). The catalogue-counts test above reads TABLE 5's other two lines but
+    // not this one, which is why the suite stayed green through the drift.
+    const size = +golden.match(/^catalogue size: (\d+)$/m)[1]
+    const fitsOne = golden.match(/fits on ONE [^:]+:\s*(\d+)\s*\((\d+)%\)/)
+    assert.ok(fitsOne, 'TABLE 5 single-GPU line not found — has the transcript layout changed?')
+    const [, count, pct] = fitsOne
+
+    const claim = paper.match(/\*\*(\d+) of (\d+) models \((\d+)%\)\*\* fit a single H100/)
+    assert.ok(claim, '§8 single-H100 claim not found')
+    assert.equal(claim[1], count, `"${claim[0]}" should be ${count}`)
+    assert.equal(claim[2], String(size), `"${claim[0]}" should be out of ${size}`)
+    assert.equal(claim[3], pct, `"${claim[0]}" should be ${pct}%`)
+
+    // The whitepaper states the same figure as a bare percentage and drifted
+    // alongside the paper, so it is the second place this count has to hold.
+    const wp = whitepaper.match(/only (\d+)% of catalogue models fit a single/)
+    assert.ok(wp, 'whitepaper single-H100 claim not found')
+    assert.equal(wp[1], pct, `"${wp[0]}" should be ${pct}%`)
   })
 
   test('the KV-architecture published count is a count of grades, not of table rows', () => {
