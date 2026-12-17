@@ -4,6 +4,17 @@ import BudgetView from './BudgetView.jsx'
 import Chain from './Chain.jsx'
 import Paper from './Paper.jsx'
 import Subscribe from './Subscribe.jsx'
+import { gpuRentalProvenance } from './hwdata.js'
+import { SOURCE_LAYERS } from './sources.js'
+
+// The caveats panel points the reader at the Sources tab and counts its estimate
+// layers. Counted from the registry that tab renders, never written out in prose:
+// the sentence claimed "two" for months after throughput was regraded, while the
+// page it points at said "1", so a reader following the pointer went looking for a
+// layer that does not exist.
+export function ownEstimateLayers(layers) {
+  return layers.filter((l) => l.confidence === 'estimate')
+}
 
 // Nav is grouped, not a flat row of seven: the two calculators are the product,
 // everything else is reference material you consult and leave.
@@ -134,6 +145,10 @@ function PriceStamp({ feed, feedErr }) {
 }
 
 function Caveats({ history, gpuFeed }) {
+  // Both of these describe something elsewhere on the page, so both are derived
+  // from the object that holds it rather than from a nearby envelope or from prose.
+  const gpu = gpuRentalProvenance(gpuFeed)
+  const estimates = ownEstimateLayers(SOURCE_LAYERS).length
   return (
     <section className="panel caveats">
       <h2>What these numbers are and aren't</h2>
@@ -155,12 +170,13 @@ function Caveats({ history, gpuFeed }) {
         <li><b>Throughput is fitted to third-party vLLM serving benchmarks at batch 256 — not measured in-house, and with no batch-size or context-length term.</b> Self-host tokens/sec is estimated from model size, not measured — it swings with batch size, context, quantization, and serving engine. Treat break-evens as ballpark.</li>
         <li>
           <b>GPU rental is live; purchase price is not.</b>{' '}
-          {gpuFeed?.live
-            ? `Rental rates come from ${gpuFeed.covered} live marketplace queries as of ${gpuFeed.asOf}, shown as a median with its full spread. That marketplace is community/spot capacity, so enterprise contracts cost more. Purchase prices remain dated constants (${gpuFeed.capexAsOf}) — no comparable open feed exists.`
-            : 'The live GPU marketplace feed is unavailable, so rental rates are dated constants right now.'}
+          {gpu.anyLive
+            ? `Rental rates for ${gpu.live.length} of the ${gpu.priced.length} cards priced here come from live marketplace queries as of ${gpu.asOf}, shown as a median with its full spread. That marketplace is community/spot capacity, so enterprise contracts cost more.${gpu.allLive ? '' : ` The remaining ${gpu.constant.length} (${gpu.constant.map((g) => g.name).join(', ')}) found no live offer and are priced from dated constants (${gpu.capexAsOf}) wherever they appear in an estimate.`} Purchase prices remain dated constants (${gpu.capexAsOf}) — no comparable open feed exists.`
+            : `No card here priced from the live marketplace feed, so every rental rate on this page is a dated constant (${gpu.capexAsOf}) right now — as are purchase prices, for which no comparable open feed exists.`}
         </li>
         <li><b>Some prices are curated.</b> Where a model matches the live feed we use the live blended price; otherwise a directional figure cross-checked against provider pages.</li>
-        <li><b>Every number is traceable.</b> <b>Where every number comes from</b>, at the foot of the Estimate page, lists each data layer, where it comes from, how often it refreshes, and what it can’t tell you — including the two layers that are our own estimates.</li>
+        <li><b>Every number is traceable.</b> <b>Where every number comes from</b>, at the foot of the Estimate page, lists each data layer, where it comes from, how often it refreshes, and what it can’t tell you — including the{' '}
+          {estimates === 1 ? 'single layer that is our own estimate' : `${estimates} layers that are our own estimates`}.</li>
         <li><b>Vendor break-evens are biased.</b> Many public self-host numbers come from parties selling GPUs or gateways. This tool shows its math so you can check it — every number traces to an input or the dated feed.</li>
         {/* The point above invites exactly one question back, and the answer used
             to live only in GOVERNANCE.md. A tool whose argument is "published

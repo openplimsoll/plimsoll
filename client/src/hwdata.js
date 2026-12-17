@@ -83,6 +83,37 @@ export function pricedGpus(gpuFeed, { tier = 'median' } = {}) {
   })
 }
 
+// What the page may CLAIM about GPU rental prices, read off the priced cards
+// themselves rather than off the feed envelope.
+//
+// The envelope lies by construction, and not because anyone was careless:
+// gpuprices.js sets `live: ok > 0` and `asOf: <today>` the moment ONE of seven
+// per-GPU queries succeeds, while pricedGpus() falls back PER CARD to the
+// CAPEX_AS_OF constant. One 429 on the H100 query and `{live: true, covered: 6,
+// asOf: <today>}` sits above an H100 estimate computed from a constant months
+// old. That is the $2.40 bug again at per-GPU granularity — the label from the
+// feed object, the value from the per-GPU one — and docs/architecture.md §3 says
+// the two must come from the same object or they will eventually disagree.
+//
+// So every caller that writes a freshness sentence takes its counts and its date
+// from here, where both are derived from the cards that were actually priced.
+export function gpuRentalProvenance(gpuFeed, { tier = 'median' } = {}) {
+  const priced = pricedGpus(gpuFeed, { tier })
+  const live = priced.filter((g) => g.rentSource === 'live')
+  const constant = priced.filter((g) => g.rentSource !== 'live')
+  return {
+    priced,
+    live,
+    constant,
+    // Null when nothing priced live: a date with no live card under it is the
+    // claim we are trying to stop making.
+    asOf: live.length ? live.map((g) => g.rentAsOf).sort().at(-1) : null,
+    anyLive: live.length > 0,
+    allLive: live.length > 0 && live.length === priced.length,
+    capexAsOf: gpuFeed?.capexAsOf || CAPEX_AS_OF
+  }
+}
+
 // Open-weight models worth self-hosting, refreshed against the live feed (2026).
 // Fields users care about:
 //   params  = total size (B)            active = MoE active params (B, drives compute)
@@ -286,7 +317,14 @@ export function pricedModels(feed) {
         blendedOnly: m.apiPer1M
       },
       livePrice: false,
-      asOf: feed?.asOf || null
+      // No date, because no feed confirmed this number. `apiPer1M` is a
+      // hand-maintained constant from the MODELS table; stamping it with the
+      // LiteLLM feed's as-of date told /api/models callers that an upstream had
+      // priced it on a day the feed never mentioned it. The date belongs to the
+      // feed object, the number to the catalogue literal, so they do not travel
+      // together. /badge/:model.svg already refuses to serve these for the same
+      // reason.
+      asOf: null
     }
   })
 }
