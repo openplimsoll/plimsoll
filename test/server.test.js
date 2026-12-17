@@ -16,6 +16,10 @@ import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
+// The engine the PAGE computes from. Imported here on purpose: the assertions
+// below are not "the API is self-consistent", they are "the API answers the same
+// question the browser answers", which is the only version of this that holds.
+import { WORKLOAD_SHAPES, deriveWorkload } from '../client/src/hwcalc.js'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 // Some assertions only make sense against a built frontend, and `npm test` runs
@@ -425,7 +429,9 @@ describe('/api/compare says how much of the catalogue it showed', () => {
 // which tells a team whether a model they already picked fits, not which to pick.
 describe('/api/affordable ranks the catalogue against a budget', () => {
   test('it separates what fits from what does not, and says by how much', async () => {
-    const res = await fetch(`${BASE}/api/affordable?dailyRequests=200000&capitalNow=0&monthlyBudget=4000&limit=12`)
+    // No `limit`: the cap now keeps the SMALLEST models (see below), so a capped
+    // run at this budget is all yeses and has nothing to separate.
+    const res = await fetch(`${BASE}/api/affordable?dailyRequests=200000&capitalNow=0&monthlyBudget=4000`)
     assert.equal(res.status, 200)
     const body = await res.json()
 
@@ -459,5 +465,174 @@ describe('/api/affordable ranks the catalogue against a budget', () => {
     const body = await (await fetch(`${BASE}/api/affordable?dailyRequests=200000&monthlyBudget=4000&limit=3`)).json()
     assert.ok(body.caveats.some((c) => /resale/i.test(c)), 'the zero-residual bias must be stated')
     assert.ok(body.caveats.some((c) => /cost of capital/i.test(c)), 'and the one that offsets it')
+  })
+
+  // It answered "which model can I afford?" from the first 20 of a largest-first
+  // catalogue of 55 — excluding the 35 SMALLEST, which are the only ones a small
+  // budget can afford — and said nothing about the cut. `?monthlyBudget=500`
+  // named deepseek-v4-flash as the cheapest option with 23 cheaper models
+  // unexamined.
+  test('the default ranks the whole catalogue, smallest models included', async () => {
+    const catalogue = await (await fetch(`${BASE}/api/models`)).json()
+    const smallest = catalogue.models.reduce((a, m) => (m.params < a.params ? m : a))
+
+    const body = await (await fetch(`${BASE}/api/affordable?monthlyBudget=500`)).json()
+    assert.equal(body.considered, body.catalogueTotal, 'the default must consider every priced model')
+    assert.equal(body.truncated, false)
+    assert.ok(body.models.some((m) => m.id === smallest.id),
+      `the smallest model (${smallest.id}) is the one a $500 budget is most likely to afford`)
+  })
+
+  test('a capped run says it is truncated, as /api/compare already does', async () => {
+    const body = await (await fetch(`${BASE}/api/affordable?monthlyBudget=500&limit=20`)).json()
+    assert.equal(body.considered, 20)
+    assert.equal(body.limit, 20)
+    assert.ok(body.catalogueTotal > 20)
+    assert.equal(body.truncated, true, 'a truncated ranking must say so, like /api/compare')
+    assert.ok(body.caveats.some((c) => /\b20 of \d+\b/.test(c)), 'truncation belongs in the caveats too')
+    // And the cap must keep the cheap end, because that is this endpoint's question.
+    const full = await (await fetch(`${BASE}/api/affordable?monthlyBudget=500`)).json()
+    assert.ok(body.affordableCount <= full.affordableCount)
+    assert.equal(body.cheapestAffordable, full.cheapestAffordable,
+      'capping the ranking must not change which model is cheapest')
+  })
+})
+
+// A surface may FORMAT a number; it may not compute one, and re-deriving its own
+// INPUTS is the same failure (docs/architecture.md §4). Each case below is one
+// place where this API derived an input the page derives differently, and
+// published a different ANSWER — twice a different verdict — under HTTP 200.
+describe('the JSON API answers with the page\'s inputs, not its own', () => {
+  const decide = (qs) => fetch(`${BASE}/api/decide?${qs}`)
+
+  test('every boolean spelling the browser accepts means the same here', async () => {
+    // sovereign is declared kind:'bool' and validateParams had no bool branch, so
+    // anything passed validation and computeDecision then accepted only the
+    // literal `true`. `sovereign=1` — which urlState.js parseBool accepts, so a
+    // shared `sov=1` link reproduces it — returned the NON-sovereign verdict, two
+    // GPUs instead of four, under HTTP 200 with no error field.
+    const truthy = await Promise.all(['true', '1', 'yes', 'on', 'TRUE', 'Y']
+      .map(async (v) => (await (await decide(`sovereign=${v}`)).json())))
+    for (const body of truthy) {
+      assert.equal(body.sovereign, true, 'a truthy spelling must be read as truthy')
+      assert.equal(body.verdict, 'self-host-required')
+    }
+    // All of them have to agree on the fleet, not merely on the verdict word.
+    assert.equal(new Set(truthy.map((b) => b.selfHost.gpus)).size, 1)
+
+    const falsey = await (await decide('sovereign=0')).json()
+    assert.equal(falsey.sovereign, false)
+    assert.notEqual(falsey.verdict, 'self-host-required')
+  })
+
+  test('a boolean it cannot parse is a 400, not a silent false', async () => {
+    const res = await decide('sovereign=banana')
+    assert.equal(res.status, 400)
+    const body = await res.json()
+    assert.match(body.error, /'sovereign' must be a boolean/)
+    assert.ok(body.accepts.includes('1') && body.accepts.includes('true'),
+      'the 400 must name the spellings it does take')
+  })
+
+  test('a workload shape carries its traffic profile, not just its context length', async () => {
+    // The endpoint applied 2 of a shape's 5 fields and hardcoded avgTokensIn 2000,
+    // avgTokensOut 500 and peakiness 3, so shape=chat and shape=agentic returned
+    // byte-identical workload blocks: the parameter looked honoured while the
+    // profile it names was discarded, and the verdict came out opposite to the
+    // page's.
+    const shapes = ['chat', 'agentic']
+    const bodies = {}
+    for (const id of shapes) {
+      const res = await decide(`model=llama-70b&shape=${id}&dailyRequests=200000`)
+      assert.equal(res.status, 200)
+      bodies[id] = await res.json()
+    }
+
+    assert.notDeepEqual(bodies.chat.workload, bodies.agentic.workload,
+      'two shapes with different request sizes cannot produce the same workload')
+
+    for (const id of shapes) {
+      const shape = WORKLOAD_SHAPES.find((s) => s.id === id)
+      // What the page derives for the same shape and the same requests/day.
+      const page = deriveWorkload({
+        dailyRequests: 200000,
+        avgTokensIn: shape.avgIn,
+        avgTokensOut: shape.avgOut,
+        peakiness: shape.peakiness
+      })
+      const w = bodies[id].workload
+      assert.equal(w.peakTokPerMin, Math.round(page.peakTokPerMin), `${id}: peak traffic`)
+      assert.equal(w.dutyPct, round2(page.dutyPct), `${id}: duty cycle`)
+      assert.equal(w.outputShare, round2(page.outputShare), `${id}: prefill/decode split`)
+      assert.equal(w.dailyTokens, Math.round(page.dailyTokens), `${id}: daily volume`)
+    }
+
+    // An explicit override still wins over the shape's default.
+    const override = await (await decide('shape=agentic&dailyRequests=200000&avgTokensIn=2000&avgTokensOut=500')).json()
+    assert.equal(override.workload.outputShare, 0.2)
+  })
+
+  test('a per-1M price below a cent is a price, not a zero', async () => {
+    // round() is two decimal places, and an effective per-1M rate legitimately
+    // falls under a cent once cache and batch discounts land. $0.0025/1M was
+    // published as 0 beside a monthlyUSD that contradicted it — and budget.js
+    // reads a zero metered rate as "not metered" and answers with a null capacity.
+    const body = await (await decide('model=gemma3-12b&outputShare=0&cacheHitPct=100&batchPct=100')).json()
+    const { effectivePer1MUSD, monthlyUSD } = body.neocloud
+    assert.ok(effectivePer1MUSD > 0, 'a model that bills $' + monthlyUSD + '/month does not cost $0/1M')
+    const implied = monthlyUSD / (body.workload.monthlyTokens / 1e6)
+    assert.ok(Math.abs(effectivePer1MUSD - implied) / implied < 0.01,
+      `effectivePer1MUSD ${effectivePer1MUSD} must agree with the monthlyUSD beside it (${implied})`)
+
+    const budget = await (await fetch(`${BASE}/api/budget?model=gemma3-12b&outputShare=0&cacheHitPct=100&batchPct=100&monthlyBudget=50000`)).json()
+    const api = budget.options.find((o) => o.id === 'api')
+    assert.ok(api.servesPerDay > 0, 'a budget buys a real number of tokens at a real price')
+  })
+})
+
+describe('/api/budget charges the hardware once and sizes it by capacity', () => {
+  const QS = 'model=llama-70b&shape=chat&dailyRequests=200000&capitalNow=150000&monthlyBudget=12000&horizonMonths=36'
+  let budget, decision
+
+  before(async () => {
+    budget = await (await fetch(`${BASE}/api/budget?${QS}`)).json()
+    decision = await (await fetch(`${BASE}/api/decide?${QS}`)).json()
+  })
+
+  test('servesPerDay is what the fleet can serve, not where it breaks even', async () => {
+    // ceilingPerDay was fed breakEvenTokensPerDay — a cost crossover, which is not
+    // a capacity at all — while budget.js documents the field as "what this option
+    // can serve for the money" and the page passes fleetCeilingPerDay. The
+    // endpoint published 787M tokens/day where the page showed 1.83B, inverting
+    // which option serves more.
+    const own = budget.options.find((o) => o.id === 'own')
+    const rent = budget.options.find((o) => o.id === 'rent')
+    assert.ok(decision.selfHost.fleetCeilingPerDay > 0, 'the fleet ceiling has to be reachable at all')
+    assert.equal(own.servesPerDay, decision.selfHost.fleetCeilingPerDay)
+    assert.equal(rent.servesPerDay, decision.selfHost.fleetCeilingPerDay)
+    assert.notEqual(own.servesPerDay, decision.selfHost.breakEvenTokensPerDay)
+  })
+
+  test('owning pays for the GPUs once, not up front and again every month', async () => {
+    const own = budget.options.find((o) => o.id === 'own')
+    assert.equal(own.upfrontUSD, decision.selfHost.capexUSD, 'the capex is due on day one')
+    // The monthly must be the RUNNING cost: /api/decide's own.monthlyUSD carries
+    // (capex - residual)/amortMonths plus the overhead levied on it, and
+    // budgetPlan computes total = upfront + monthly x T, so quoting it here pays
+    // for the hardware twice — 7.7 times over at the 240-month horizon the input
+    // accepts.
+    assert.ok(own.monthlyUSD < decision.selfHost.own.monthlyUSD,
+      'the budget monthly must not still contain the amortised purchase price')
+    assert.equal(own.monthlyUSD, decision.selfHost.own.monthlyExCapexUSD)
+    assert.equal(own.totalOverHorizonUSD, own.upfrontUSD + own.monthlyUSD * 36)
+
+    // The amount taken out is exactly one purchase price over the amortisation
+    // window, plus the overhead charged on top of it — not zero, and not two.
+    const removed = (decision.selfHost.own.monthlyUSD - own.monthlyUSD) * 36
+    assert.ok(removed >= decision.selfHost.capexUSD, 'the whole amortisation must come out')
+    assert.ok(removed <= decision.selfHost.capexUSD * 1.5, 'and only the amortisation')
+
+    assert.ok(budget.caveats.some((c) => /up front/i.test(c) && /amortis/i.test(c)),
+      'a monthly that differs from /api/decide must say why')
   })
 })

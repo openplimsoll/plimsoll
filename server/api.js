@@ -14,6 +14,36 @@ const BASE = {
   personnelMonthly: 3000, spacePerKwMonth: 150
 }
 const round = (n) => (isFinite(n) ? Math.round(n * 100) / 100 : null)
+// Per-1M-token prices are the one family of figures two decimal places cannot
+// carry. A cheap model under a full cache hit and a batch discount is legitimately
+// $0.0025/1M, which `round` reports as 0 — a free API, sitting beside the
+// monthlyUSD that contradicts it, and a zero that budget.js reads as "not metered"
+// and answers with a null capacity. Two decimals from a dollar up, because prices
+// are quoted in cents; four significant figures below it, which is where the
+// discounts land and where two decimals stop carrying a price at all.
+const price = (n) => {
+  if (!isFinite(n)) return null
+  const a = Math.abs(n)
+  if (a === 0 || a >= 1) return Math.round(n * 100) / 100
+  const f = 10 ** (3 - Math.floor(Math.log10(a)))
+  return Math.round(n * f) / f
+}
+
+// The boolean spellings a caller reasonably sends. `1` is not optional: the page's
+// own parser takes `1` and `true` (urlState.js parseBool), so a shared estimate
+// link carrying `sov=1` has to mean the same thing through the API as it does in
+// the browser. Anything outside this set is a 400 — it used to be coerced to
+// false, which answered a sovereign deployment with the non-sovereign verdict.
+const BOOL_TRUE = ['true', '1', 'yes', 'y', 'on']
+const BOOL_FALSE = ['false', '0', 'no', 'n', 'off']
+// true, false, or null when the spelling is not one we accept.
+function parseBool(raw) {
+  if (typeof raw === 'boolean') return raw
+  const v = String(raw).trim().toLowerCase()
+  if (BOOL_TRUE.includes(v)) return true
+  if (BOOL_FALSE.includes(v)) return false
+  return null
+}
 
 // Every query param /api/decide understands, with the range each one is answerable
 // over. Written down rather than inferred, because the failure this prevents is the
@@ -101,6 +131,18 @@ export function validateParams(q, spec) {
     if (s.kind === 'oneOf' && !s.values.includes(String(raw))) {
       return { error: `invalid '${k}': '${raw}'`, accepts: s.values, status: 400 }
     }
+    // `bool` had no branch at all, so every value passed validation and then fell
+    // through to a `=== 'true'` test downstream: `sovereign=1` was answered as
+    // `sovereign=false`, a different VERDICT under HTTP 200, with nothing in the
+    // payload to show the substitution.
+    if (s.kind === 'bool' && parseBool(raw) === null) {
+      return {
+        error: `'${k}' must be a boolean, got '${raw}'`,
+        accepts: [...BOOL_TRUE, ...BOOL_FALSE],
+        hint: 'An unparsed boolean used to be read as false, which answers a different question than the one asked.',
+        status: 400
+      }
+    }
     if (s.kind === 'number') {
       const v = +raw
       if (raw === '' || !Number.isFinite(v)) {
@@ -126,13 +168,27 @@ export function validateParams(q, spec) {
 // Resolve a workload from EITHER the human-facing params (dailyRequests +
 // avgTokensIn/Out + peakiness) or the original peakTokPerMin/dutyPct pair.
 // The original pair keeps working unchanged — this is a published API.
-function resolveWorkload(q) {
+//
+// The per-request profile defaults to the SELECTED SHAPE's, not to a constant. A
+// shape is five numbers — avgIn, avgOut, peakiness, ctxTokens, prefixReuse — and
+// this endpoint applied two of them, hardcoding the other three. `shape=agentic`
+// (12,000 in / 600 out) was therefore priced as 2,000/500, so `shape=chat` and
+// `shape=agentic` returned byte-identical workload blocks: the parameter looked
+// honoured while the traffic profile it names was discarded. The page sets all
+// three from the shape (Decide.jsx's shape selector), and the two surfaces have to
+// answer the same question with the same inputs.
+const shapeFor = (q) => WORKLOAD_SHAPES.find((x) => x.id === (q.shape || 'chat')) || WORKLOAD_SHAPES[0]
+const requestProfile = (q, shape) => ({
+  avgTokensIn: q.avgTokensIn != null ? +q.avgTokensIn : shape.avgIn,
+  avgTokensOut: q.avgTokensOut != null ? +q.avgTokensOut : shape.avgOut,
+  peakiness: q.peakiness != null ? +q.peakiness : shape.peakiness
+})
+
+function resolveWorkload(q, shape = shapeFor(q)) {
   if (q.dailyRequests != null) {
     const w = deriveWorkload({
       dailyRequests: +q.dailyRequests,
-      avgTokensIn: q.avgTokensIn != null ? +q.avgTokensIn : 2000,
-      avgTokensOut: q.avgTokensOut != null ? +q.avgTokensOut : 500,
-      peakiness: q.peakiness != null ? +q.peakiness : 3
+      ...requestProfile(q, shape)
     })
     return { ...w, stated: 'requests' }
   }
@@ -155,12 +211,14 @@ export function computeDecision(q, feed, gpuFeed, orSnap, { validate = true } = 
     if (bad) return bad
   }
   const modelId = q.model || 'llama-70b'
-  const w = resolveWorkload(q)
+  const shape = shapeFor(q)
+  const w = resolveWorkload(q, shape)
   const { peakTokPerMin, dutyPct, outputShare } = w
   const cacheHitPct = q.cacheHitPct != null ? +q.cacheHitPct : 0
   const batchPct = q.batchPct != null ? +q.batchPct : 0
   const gpuId = q.gpu || 'h100'
-  const sovereign = q.sovereign === true || q.sovereign === 'true'
+  // Every spelling validateParams accepts, not just the literal `true`.
+  const sovereign = q.sovereign != null && parseBool(q.sovereign) === true
   const modeReq = q.mode || 'auto' // 'rent' | 'own' | 'auto'
 
   const priced = pricedModels(feed)
@@ -186,7 +244,8 @@ export function computeDecision(q, feed, gpuFeed, orSnap, { validate = true } = 
   // "rent" on one surface and "neocloud" on the other, for identical inputs. The
   // project's claim is one engine and many surfaces, and a surface that re-derives
   // its own inputs is the same failure as one that re-derives its own arithmetic.
-  const shape = WORKLOAD_SHAPES.find((x) => x.id === (q.shape || 'chat')) || WORKLOAD_SHAPES[0]
+  // (`shape` is resolved above, because the workload is derived from it too.)
+  //
   // Concurrency is DERIVED from the traffic, not a constant. Leaving it at
   // DEFAULT_SERVING's 256 was the second half of the divergence: concurrency
   // multiplies KV, KV decides how many GPUs a replica needs, and the fleet is the
@@ -194,8 +253,7 @@ export function computeDecision(q, feed, gpuFeed, orSnap, { validate = true } = 
   // capex for identical inputs.
   const concurrency = deriveConcurrency({
     peakTokPerMin,
-    avgTokensIn: q.avgTokensIn != null ? +q.avgTokensIn : 2000,
-    avgTokensOut: q.avgTokensOut != null ? +q.avgTokensOut : 500
+    ...requestProfile(q, shape)
   })
   const opts = {
     ...BASE, peakTokPerMin, dutyPct, outputShare, cacheHitPct, batchPct,
@@ -230,7 +288,7 @@ export function computeDecision(q, feed, gpuFeed, orSnap, { validate = true } = 
     return {
       id: f.id, label: f.label, org: f.org, tier: f.tier,
       inPer1MUSD: f.price.in, outPer1MUSD: f.price.out,
-      effectivePer1MUSD: round(fp.effectivePer1M), monthlyUSD: round(fp.monthly),
+      effectivePer1MUSD: price(fp.effectivePer1M), monthlyUSD: round(fp.monthly),
       vsSelfHost: e.selfHostMonthly > 0 ? round(fp.monthly / e.selfHostMonthly) : null,
       feedKey: f.price.keys[0]
     }
@@ -261,7 +319,14 @@ export function computeDecision(q, feed, gpuFeed, orSnap, { validate = true } = 
     sovereign,
     selfHost: {
       basis, gpus: e.numGpus, vramGB: e.vram, capexUSD: round(e.capex),
-      monthlyUSD: round(e.selfHostMonthly), per1MUSD: round(e.selfHostPer1M),
+      monthlyUSD: round(e.selfHostMonthly), per1MUSD: price(e.selfHostPer1M),
+      // What this fleet can physically deliver in a day. It is NOT
+      // breakEvenTokensPerDay, which is a cost crossover and not a capacity at
+      // all — /api/budget read the crossover into budget.js's `ceilingPerDay`
+      // ("what this option can serve for the money") and published 787M where the
+      // page, reading this field, showed 1.83B for the same inputs. It was
+      // reachable only because this block did not expose the right quantity.
+      fleetCeilingPerDay: Number.isFinite(e.fleetCeilingPerDay) ? Math.round(e.fleetCeilingPerDay) : null,
       // `breakEvenDutyPct` is on the SAME 0-100 scale as the dutyPct input, so
       // `dutyPct > breakEvenDutyPct` is a valid read. `breakEvenDuty` is the old
       // 0-1 fraction, kept because it is published, and deprecated because it sat
@@ -276,8 +341,15 @@ export function computeDecision(q, feed, gpuFeed, orSnap, { validate = true } = 
       // what this fleet can physically serve, so quoting it would be misleading.
       breakEvenBeyondFleetCapacity: !!e.breakEvenExceedsCapacity,
       paybackMonths: e.paybackMonths != null ? round(e.paybackMonths) : null,
-      rent: { monthlyUSD: round(eRent.selfHostMonthly), per1MUSD: round(eRent.selfHostPer1M), gpus: eRent.numGpus },
-      own: { monthlyUSD: round(eOwn.selfHostMonthly), per1MUSD: round(eOwn.selfHostPer1M), gpus: eOwn.numGpus }
+      rent: { monthlyUSD: round(eRent.selfHostMonthly), per1MUSD: price(eRent.selfHostPer1M), gpus: eRent.numGpus },
+      own: {
+        monthlyUSD: round(eOwn.selfHostMonthly), per1MUSD: price(eOwn.selfHostPer1M), gpus: eOwn.numGpus,
+        // The same monthly with the amortised purchase price taken back out, for
+        // anyone charging the capex on day one instead (see computeBudget).
+        // `monthlyUSD` contains (capex - residual)/amortMonths plus the overhead
+        // levied on it; adding capex beside it pays for the hardware twice.
+        monthlyExCapexUSD: round(Math.max(0, eOwn.selfHostMonthly - eOwn.breakdown.compute * (1 + BASE.overheadPct / 100)))
+      }
     },
     neocloud: {
       // Same model, served per-token. Priced from real input/output rates.
@@ -288,9 +360,9 @@ export function computeDecision(q, feed, gpuFeed, orSnap, { validate = true } = 
       cacheApplied: !!e.api.cacheApplied,
       batchFactor: round(e.api.batchFactor),
       splitPricing: !!e.api.splitPricing,
-      cacheReadPer1MUSD: e.api.cacheReadRate != null ? round(e.api.cacheReadRate) : null,
-      listPer1MUSD: round(e.api.listPer1M),
-      effectivePer1MUSD: round(e.apiPer1M),
+      cacheReadPer1MUSD: e.api.cacheReadRate != null ? price(e.api.cacheReadRate) : null,
+      listPer1MUSD: price(e.api.listPer1M),
+      effectivePer1MUSD: price(e.apiPer1M),
       monthlyUSD: round(e.apiMonthly),
       livePrice: !!m.livePrice,
       // The provider spread is the biggest single source of error in this whole
@@ -354,20 +426,33 @@ export function computeBudget(q, feed, gpuFeed, orSnap) {
 
   // Renting has no capex: you are paying for someone else's. Owning does, and that
   // single asymmetry is what the amortised monthly figure erases.
+  //
+  // `ceilingPerDay` is what budget.js turns into `servesPerDay`, and its own
+  // comment defines that as "what this option can serve for the money". It was
+  // fed breakEvenTokensPerDay — a cost crossover, not a capacity — so the endpoint
+  // answered 787M tokens/day where the page answered 1.83B for identical inputs,
+  // and ranked the metered API above a fleet that in fact serves more. The guard
+  // is the page's own (BudgetView), kept so the two surfaces null in the same
+  // cases rather than in different ones.
   const options = [
     {
       id: 'own',
       label: 'Own the GPUs',
       upfront: d.selfHost.capexUSD ?? 0,
-      monthly: d.selfHost.own.monthlyUSD,
-      ceilingPerDay: d.selfHost.breakEvenBeyondFleetCapacity ? null : d.selfHost.breakEvenTokensPerDay
+      // NOT own.monthlyUSD: that figure already carries the amortised purchase
+      // price, and budgetPlan computes totalOverHorizon = upfront + monthly x T,
+      // so charging both pays for the hardware twice — 7.7 times over at the
+      // 240-month horizon the input accepts. Capex belongs in `upfront`, where
+      // the cashflow test can see it, and nowhere else.
+      monthly: d.selfHost.own.monthlyExCapexUSD,
+      ceilingPerDay: d.selfHost.breakEvenBeyondFleetCapacity ? null : d.selfHost.fleetCeilingPerDay
     },
     {
       id: 'rent',
       label: 'Rent the GPUs',
       upfront: 0,
       monthly: d.selfHost.rent.monthlyUSD,
-      ceilingPerDay: d.selfHost.breakEvenBeyondFleetCapacity ? null : d.selfHost.breakEvenTokensPerDay
+      ceilingPerDay: d.selfHost.breakEvenBeyondFleetCapacity ? null : d.selfHost.fleetCeilingPerDay
     },
     {
       id: 'api',
@@ -403,6 +488,7 @@ export function computeBudget(q, feed, gpuFeed, orSnap) {
     pricesAsOf: d.pricesAsOf,
     caveats: [
       ...d.caveats,
+      'Owning is charged as its purchase price up front plus its running cost per month, so this option\'s monthlyUSD is lower than /api/decide\'s selfHost.own.monthlyUSD, which amortises the purchase into the month instead. The horizon total therefore carries the hardware exactly once, at full price and with no resale credit.',
       'Capex is a dated constant, not a live feed, and a real purchase is negotiated.',
       'No cost of capital is modelled. Money spent up front is treated as worth the same as money spent in month 36, which favours owning.',
       'The amortisation period the cost model uses is a financing assumption, not a technical one. Compare it against the crossover month below before trusting either.'
@@ -418,16 +504,29 @@ export function computeBudget(q, feed, gpuFeed, orSnap) {
 // reachable rather than the cheapest option for a model already chosen.
 export function computeAffordable(q, feed, gpuFeed, orSnap) {
   const { limit: _ignored, ...rest } = q
-  const bad = validateParams(q, { ...DECIDE_PARAMS, limit: { kind: 'number', min: 1, max: 50, note: 'models to consider, 1-50' } })
+  const bad = validateParams(q, { ...DECIDE_PARAMS, limit: { kind: 'number', min: 1, max: 100, note: 'models to consider; the default is the whole catalogue' } })
   if (bad) return bad
 
   const priced = pricedModels(feed)
-  const limit = Math.min(+q.limit || 20, 50)
+  // THE WHOLE CATALOGUE BY DEFAULT. This took the first 20 of a largest-first
+  // catalogue, which silently dropped the 35 SMALLEST models — precisely the ones
+  // a small budget can afford — and then computed `cheapestAffordable` over what
+  // survived: a $500/month budget was told its cheapest option was a model 23
+  // cheaper ones beat, under HTTP 200 with nothing saying the set was cut.
+  //
+  // When a caller does cap it, the cap takes the SMALL end first. This endpoint's
+  // question is "what can I afford?", and the answer lives at the cheap end; the
+  // largest-first order the catalogue ships in is the right one for /api/compare
+  // and the wrong one here.
+  const limit = q.limit != null ? Math.min(+q.limit, priced.length) : priced.length
+  const considered = [...priced]
+    .sort((a, b) => (a.params || 0) - (b.params || 0))
+    .slice(0, limit)
   const capitalNow = q.capitalNow != null ? +q.capitalNow : 0
   const monthlyBudget = q.monthlyBudget != null ? +q.monthlyBudget : 0
   const horizonMonths = q.horizonMonths != null ? +q.horizonMonths : 36
 
-  const rows = priced.slice(0, limit).map((m) => {
+  const rows = considered.map((m) => {
     const b = computeBudget({ ...rest, model: m.id }, feed, gpuFeed, orSnap)
     if (b.error) return null
     const reachable = b.options.filter((o) => o.reachable)
@@ -454,6 +553,12 @@ export function computeAffordable(q, feed, gpuFeed, orSnap) {
     budget: { capitalNow, monthlyBudget, horizonMonths },
     catalogueTotal: priced.length,
     considered: rows.length,
+    limit,
+    // Same contract /api/compare carries: `considered` is what was ranked,
+    // `truncated` says whether that was everything. Without it the two headline
+    // fields below read as answers about the catalogue when they are answers
+    // about a slice of it.
+    truncated: rows.length < priced.length,
     affordableCount: affordable.length,
     // Biggest model that fits, which is the proxy a team actually reasons with.
     largestAffordable: affordable.length
@@ -468,10 +573,13 @@ export function computeAffordable(q, feed, gpuFeed, orSnap) {
     }),
     pricesAsOf: feed?.asOf || null,
     caveats: [
+      rows.length < priced.length
+        ? `Showing ${rows.length} of ${priced.length} models, smallest first. largestAffordable and cheapestAffordable are computed over the models considered, not over the catalogue — drop 'limit' to rank all of them.`
+        : null,
       'Quality is an editorial tier, not a benchmark. A bigger model that fits your budget is not automatically the better choice.',
       'Owned hardware is amortised to zero: no resale value is modelled, which overstates what owning costs. See RESIDUAL_VALUE.',
       'No cost of capital is modelled, which flatters owning. It partly offsets the line above, and neither is measured.'
-    ]
+    ].filter(Boolean)
   }
 }
 
@@ -654,9 +762,9 @@ export const API_INDEX = {
       [k, v.kind === 'number' ? `number ${v.min}-${v.max}${v.note ? ` (${v.note})` : ''}` : v.kind === 'oneOf' ? v.values.join('|') : v.kind]))
   },
   endpoints: {
-    'GET /api/decide': 'Verdict + full TCO for one model. Workload EITHER as dailyRequests + avgTokensIn + avgTokensOut + peakiness, OR as peakTokPerMin + dutyPct + outputShare. Also: model, precision, gpu, mode(rent|own|auto), sovereign(bool), cacheHitPct, batchPct. Break-even comes back as breakEvenDutyPct (0-100, same scale as dutyPct); breakEvenDuty is the deprecated 0-1 form.',
-    'GET /api/affordable': 'Which model can I afford? Walks the catalogue at one workload and one budget and returns, per model, the cheapest reachable option — or what it would take. Takes every /api/decide param plus capitalNow, monthlyBudget, horizonMonths and limit.',
-    'GET /api/budget': 'The inverse question: given capitalNow + monthlyBudget + horizonMonths, which options are actually reachable, which is cheapest over the horizon, and which is cheaper but unaffordable. Takes every /api/decide param plus those three. Owning needs its capex on day one; an amortised monthly figure hides that.',
+    'GET /api/decide': `Verdict + full TCO for one model. Workload EITHER as dailyRequests + avgTokensIn + avgTokensOut + peakiness, OR as peakTokPerMin + dutyPct + outputShare. avgTokensIn, avgTokensOut and peakiness default to the selected shape's own profile, so shape is a traffic profile and not just a context length. Also: model, precision, gpu, mode(rent|own|auto), sovereign(${BOOL_TRUE.join('|')} / ${BOOL_FALSE.join('|')}), cacheHitPct, batchPct. Break-even comes back as breakEvenDutyPct (0-100, same scale as dutyPct); breakEvenDuty is the deprecated 0-1 form. selfHost.fleetCeilingPerDay is what the fleet can serve; breakEvenTokensPerDay is a cost crossover and not a capacity.`,
+    'GET /api/affordable': 'Which model can I afford? Walks the catalogue at one workload and one budget and returns, per model, the cheapest reachable option — or what it would take. Ranks the whole catalogue unless limit says otherwise, and says so via truncated + catalogueTotal. Takes every /api/decide param plus capitalNow, monthlyBudget, horizonMonths and limit.',
+    'GET /api/budget': 'The inverse question: given capitalNow + monthlyBudget + horizonMonths, which options are actually reachable, which is cheapest over the horizon, and which is cheaper but unaffordable. Takes every /api/decide param plus those three. Owning needs its capex on day one; an amortised monthly figure hides that, so owning is charged as upfrontUSD plus a running monthlyUSD that excludes the amortisation. servesPerDay is physical capacity for the two self-host options and what the monthly budget buys for the metered one.',
     'GET /api/compare': 'Compare the first N models at a workload. Query: limit (1-50), plus any /api/decide workload param except model. Caps at 50 rows and says so via truncated + catalogTotal.',
     'GET /api/models': 'The full model catalog with dimensions (size, context, license, modality, cutoff) and live input/output pricing with provider spread. Count is in the response, not in this description — it changes.',
     'GET /api/history': 'Price history reconstructed from the price feed\'s own git history: fixedBasket (the same models over time) and cheapestAvailable (includes new entrants). Call this instead of repeating "~10x/year", which the data does not support.',
