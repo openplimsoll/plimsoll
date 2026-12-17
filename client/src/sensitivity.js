@@ -72,15 +72,39 @@ export function workFactor({ avgIn, avgOut, prefixReuse = 0 }) {
 //
 // Solving M(C, N) = g·V for the free variable, holding the other fixed.
 export function fitBoundaries(model, gpu, precision, { ctxTokens, concurrency }) {
-  const b = vramBreakdown(model, precision, { ctxTokens, concurrency })
+  // The card must be NAMED, not defaulted. vramBreakdown decides whether a replica
+  // spans more than one GPU — and therefore whether it is charged a collectives
+  // allowance at all — against the card it is told about, falling back to 80GB when
+  // it is not. Sizing the replica against 80GB and then dividing by the real card's
+  // VRAM labels this gauge with a fleet the cost model does not build.
+  const b = vramBreakdown(model, precision, { ctxTokens, concurrency, gpuVram: gpu.vram })
   const k = kvBytesPerToken(model, precision)
   const gpus = Math.max(1, Math.ceil(b.total / gpu.vram))
 
-  // Non-KV terms scale with weights only, so they are constant in C and N.
+  // Non-KV terms scale with weights only, so they are constant in C and N. The
+  // collectives term is constant within the step too: a replica is charged for them
+  // exactly when it spans more than one card, and it cannot stop spanning more than
+  // one card while its KV is growing.
   const fixedGB = b.weights + b.workspace + b.comms
-  const frag = 1 + VRAM_ASSUMPTIONS.fragmentationFrac
-  // total = (fixedGB + kvGB) * frag  =>  kvGB at a given GPU count:
-  const kvAllowedAt = (n) => (n * gpu.vram) / frag - fixedGB
+  const f = VRAM_ASSUMPTIONS.fragmentationFrac
+
+  // INVERTING THE EQUATION THE FORWARD MODEL ACTUALLY BUILDS.
+  //
+  // vramBreakdown composes the replica as
+  //     total = weights + workspace + comms + kv + (weights + workspace + comms)·f
+  //           = fixedGB·(1 + f) + kv
+  // Fragmentation is charged to weights and workspace and deliberately NOT to KV,
+  // because paged allocation exists to remove exactly that waste — hwcalc.js says so
+  // where the constant is defined. So, solving total = n·V for the KV allowance:
+  //     kv(n) = n·V − fixedGB·(1 + f)
+  //
+  // The form this used to carry, kv(n) = n·V/(1 + f) − fixedGB, is the inverse of
+  // total = (fixedGB + kv)·(1 + f): it charges fragmentation to the very KV it is
+  // solving for and leaves the fixed terms un-fragmented. The two differ by
+  // f·(n·V/(1 + f) − fixedGB) — 7% of the old answer, 10.2 GB on a 3×H100 replica of
+  // Llama 3.3 70B — always understating the budget, so every cliff it reported
+  // arrived earlier than the model it was inverting would have put it.
+  const kvAllowedAt = (n) => n * gpu.vram - fixedGB * (1 + f)
   const kvPerCtxToken = (k * concurrency) / 1e9   // GB per token of context
   const kvPerRequest = (k * ctxTokens) / 1e9      // GB per concurrent request
 
@@ -99,6 +123,9 @@ export function fitBoundaries(model, gpu, precision, { ctxTokens, concurrency })
     nextCtxAt: nextCtx,
     nextConcAt: nextConc,
     // Fraction of the current step consumed. 1.0 means you are at the cliff edge.
+    // The lower edge is measured in the configuration the replica is actually in,
+    // collectives included: a replica that already spans cards does not stop paying
+    // for them part-way down its own step.
     stepUsed: (() => {
       const lo = kvAllowedAt(gpus - 1)
       const hi = kvAllowedAt(gpus)
