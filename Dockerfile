@@ -27,6 +27,11 @@ RUN npm run build
 
 # The suite is part of the build: an image that serves a broken route table is
 # worse than a build that fails. It needs dist, which is why it runs after.
+#
+# It needs the whole repository, too, not just the server — docs, CONTRIBUTING.md,
+# test/ and .github/workflows are all read by tests. So `COPY . .` above must stay
+# a copy of the repository, and .dockerignore must keep excluding only what this
+# stage regenerates. Nothing here reaches the runtime stage below.
 RUN npm test
 
 # ---- runtime ----------------------------------------------------------------

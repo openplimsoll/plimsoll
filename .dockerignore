@@ -1,7 +1,30 @@
+# What the build context may leave out.
+#
+# Everything else goes in, because the build stage runs `npm test`, and this suite
+# tests the repository and not only the server: it reads docs/, CONTRIBUTING.md,
+# test/ itself, and .github/workflows.
+#
+# .github is deliberately absent from this list. Excluding it made every test that
+# reads a workflow file fail inside the image — ENOENT on scandir /app/.github/
+# workflows — while passing on a checkout, so the suite was not testing a broken
+# workflow, it was failing to find one. That is the same defect as the image having
+# shipped without data/ (#101): the thing under test was missing, not wrong.
+#
+# Keeping it here costs the published image nothing. The build stage is discarded;
+# the runtime stage copies named paths, and .github is not one of them. There is a
+# test that holds that true: test/container-build-context.test.js.
+
+# Reinstalled from the lockfile by `npm ci`.
 node_modules
+
+# Rebuilt by `npm run build`.
 dist
+
+# History is not an input to the build.
 .git
-.github
+
 *.log
 .DS_Store
+
+# Scratch files from an in-flight measurement, never an input.
 data/benchmarks/.tmp-*
