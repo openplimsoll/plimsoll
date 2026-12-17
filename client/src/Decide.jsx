@@ -214,7 +214,7 @@ export default function Decide({ onNavigate, feed, gpuFeed, history, orInfo }) {
     cls = 'v-sov'
     reason = hasRatio
       ? `Your data can’t leave your infrastructure, so a neocloud API is off the table. Expect to pay roughly ${ratio.toFixed(0)}× what the same model costs on a neocloud — that gap is the price of control.`
-      : `Your data can’t leave your infrastructure, so a neocloud API is off the table. At this workload ${noTokensLine} — but the fleet is still ${money(e.selfHostMonthly)}/mo, paid whether or not it serves anything.`
+      : `Your data can’t leave your infrastructure, so a neocloud API is off the table. At ${compact(peakTokPerMin)}/min peak and ${dutyPct}% duty, ${noTokensLine} — but the fleet is still ${money(e.selfHostMonthly)}/mo, paid whether or not it serves anything.`
   } else if (economicWinner === 'api') {
     verdict = 'Use a neocloud API'
     cls = 'v-api'

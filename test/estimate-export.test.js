@@ -70,7 +70,10 @@ describe('estimate Markdown export', () => {
       selfHostPer1M: Infinity,
       numGpus: 3,
       apiMonthly: 0,
-      apiPer1M: 1.07,
+      // 0, not Infinity: apiPricing floors effectivePer1M at 0 when there are no
+      // tokens (hwcalc.js:418), and the fixture has to carry the state the engine
+      // really produces or the test is checking a shape nothing emits.
+      apiPer1M: 0,
       breakEvenDuty: Infinity,
       breakEvenTokensPerDay: Infinity,
       breakEvenExceedsCapacity: true
@@ -91,6 +94,9 @@ describe('estimate Markdown export', () => {
     }
     assert.match(summary, /\$7,629\/mo · 3x H100 · —\/1M/)
     assert.match(md, /\| Self-host \(own\) \| \$7,629 \| — \|/)
+    // The API side stays a number, because zero tokens really do cost $0.000 —
+    // the gap is on the self-host row, which is a fixed cost divided by nothing.
+    assert.match(md, /\| Neocloud API \| \$0\.000 \| \$0\.000 \|/)
   })
 
   test('refuses to call a missing ratio cost parity', () => {

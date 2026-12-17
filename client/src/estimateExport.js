@@ -27,9 +27,14 @@ export function buildEstimateExportData({
   // from the caveat panel. It printed '$Infinity/1M' into the clipboard.
   const selfPer1MText = money(e.selfHostPer1M)
   const apiMonthlyText = money(e.apiMonthly)
-  // Not money(): the neocloud price needs its third decimal, which money()
-  // drops above $1. Guarded the same way instead.
-  const apiPer1MText = isFinite(e.apiPer1M) ? `$${e.apiPer1M.toFixed(3)}` : '—'
+  // Deliberately unguarded, unlike the line above. apiPricing computes
+  // effectivePer1M as `monthlyTokens > 0 ? monthly / (monthlyTokens / 1e6) : 0`
+  // (hwcalc.js:418, :438), so the zero-volume case this file exists to fix
+  // returns a finite 0 here and prints '$0.000' — which is the true price of
+  // zero tokens. A guard would have been unreachable, and an unreachable guard
+  // is a claim of safety no test can check. Not money(): the neocloud price
+  // needs its third decimal, which money() drops above $1.
+  const apiPer1MText = `$${e.apiPer1M.toFixed(3)}`
 
   const breakEvenDutyText = e.breakEvenDuty > 1 ? 'never' : `${(e.breakEvenDuty * 100).toFixed(0)}% duty`
   const breakEvenVolumeSuffix = Number.isFinite(e.breakEvenTokensPerDay)
