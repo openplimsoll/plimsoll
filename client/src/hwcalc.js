@@ -457,18 +457,64 @@ export function apiPricing(price, { monthlyTokens, outputShare, cacheHitPct = 0,
 // The old code grew a single fleet until it was fast enough, which silently
 // assumed width bought speed. It doesn't, and modelling it that way understated
 // the hardware a real deployment needs.
+//
+// CONCURRENCY IS A PROPERTY OF THE FLEET, NOT OF EACH REPLICA.
+//
+// deriveConcurrency() answers "how many requests are in flight across the whole
+// deployment at peak". A request is in flight on exactly ONE replica, so its KV
+// is held once, by that replica. This code used to divide throughput across
+// replicas while charging every replica the FULL fleet concurrency, then
+// multiply the two together — so a two-replica fleet provisioned KV for twice
+// the requests that ever exist. The over-provisioning was proportional to the
+// replica count, and since replicas grow with demand, total GPUs grew with
+// demand squared.
+//
+// What a replica holds is the share routed to it: ceil(fleet concurrency /
+// replicas). That is a perfect-balance assumption — real load balancers skew,
+// and a replica that receives more than its share needs more KV than this gives
+// it. Stated here rather than modelled, and recorded in the assumption register.
+//
+// The sizing is a fixed point — GPUs per replica depends on how many requests a
+// replica holds, which depends on the replica count, which depends on how fast a
+// replica is. Today it settles after one step, because throughputFor() carries no
+// GPU-count term (that is §6's finding), so replicaTokMin does not move when the
+// replica is resized. It is written as a fixed point anyway so that it stays
+// correct if throughput ever gains such a term, and the passes are capped: a
+// fleet that will not settle keeps the LARGEST replica count it has seen, which
+// is the direction that does not under-provision.
+const FLEET_FIXED_POINT_PASSES = 8
+
 export function gpusForDemand(model, gpu, precision, peakTokPerMin, serving) {
-  const gpusPerReplica = gpusNeeded(model, gpu, precision, serving)
-  const replicaTokMin = aggTokPerSec(model, gpu, precision, gpusPerReplica) * 60
-  const replicas = replicaTokMin > 0
-    ? Math.max(1, Math.ceil(peakTokPerMin / replicaTokMin))
-    : 1
+  const asked = { ...DEFAULT_SERVING, ...serving }.concurrency
+  const fleetConcurrency = Math.max(1, Number.isFinite(asked) ? asked : DEFAULT_SERVING.concurrency)
+  const sizeFor = (replicas) => {
+    const concurrencyPerReplica = Math.max(1, Math.ceil(fleetConcurrency / replicas))
+    const gpusPerReplica = gpusNeeded(model, gpu, precision, { ...serving, concurrency: concurrencyPerReplica })
+    const replicaTokMin = aggTokPerSec(model, gpu, precision, gpusPerReplica) * 60
+    const needed = replicaTokMin > 0
+      ? Math.max(1, Math.ceil(peakTokPerMin / replicaTokMin))
+      : 1
+    return { concurrencyPerReplica, gpusPerReplica, replicaTokMin, needed }
+  }
+
+  let replicas = 1
+  let fleet = sizeFor(replicas)
+  for (let pass = 0; pass < FLEET_FIXED_POINT_PASSES && fleet.needed !== replicas; pass++) {
+    replicas = Math.max(replicas, fleet.needed)
+    fleet = sizeFor(replicas)
+  }
+
+  const { concurrencyPerReplica, gpusPerReplica, replicaTokMin } = fleet
   const numGpus = gpusPerReplica * replicas
   return {
     numGpus,
     replicas,
     gpusPerReplica,
     replicaTokMin,
+    // What ONE replica was sized to hold. The fleet total is this x replicas, and
+    // it should come back to the concurrency that went in, give or take ceiling.
+    concurrencyPerReplica,
+    fleetConcurrency,
     floorVram: gpusPerReplica,
     gpusForTput: numGpus,
     perGpuTokMin: replicaTokMin / gpusPerReplica
@@ -507,7 +553,6 @@ export function modelEconomics(model, gpu, precision, opts) {
   } = opts
   const serving = { ctxTokens, concurrency }
 
-  const vram = vramNeed(model, precision, serving)
   // The fleet does DECODE-EQUIVALENT work: prefill is cheaper per token and reused
   // prefixes are not prefilled at all. Billing is still on raw tokens, so the two
   // quantities are tracked separately rather than conflated.
@@ -515,8 +560,15 @@ export function modelEconomics(model, gpu, precision, opts) {
     inTokens: 1 - outputShare, outTokens: outputShare, prefixReuse
   })
   const peakWorkPerMin = peakTokPerMin * workFactor
-  const { numGpus: usableGpus, floorVram, replicas, gpusPerReplica, replicaTokMin } =
+  const { numGpus: usableGpus, floorVram, replicas, gpusPerReplica, replicaTokMin,
+          concurrencyPerReplica } =
     gpusForDemand(model, gpu, precision, peakWorkPerMin, serving)
+  // VRAM is a per-REPLICA figure, so it has to describe the replica the fleet was
+  // actually sized from — the one holding its share of the concurrency, not all of
+  // it. Reporting the fleet-concurrency footprint here would print a VRAM number
+  // that does not reconcile with numGpus.
+  const replicaServing = { ctxTokens, concurrency: concurrencyPerReplica }
+  const vram = vramNeed(model, precision, replicaServing)
   // Redundant/standby GPUs add cost but NOT usable capacity (HA for sovereign etc.)
   const numGpus = Math.ceil(usableGpus * haFactor)
   // Capacity expressed back in BILLABLE tokens, so it is comparable with demand.
@@ -601,9 +653,11 @@ export function modelEconomics(model, gpu, precision, opts) {
   return {
     vram, numGpus, usableGpus, floorVram, capacityTokMin, capex,
     residual, residualPct: mode === 'own' ? clamp01(residualPct) : 0,
-    vramDetail: vramBreakdown(model, precision, serving),
+    vramDetail: vramBreakdown(model, precision, replicaServing),
     workFactor,            // decode-equivalent work per billable token
-    prefixReuse, ctxTokens, concurrency,
+    // `concurrency` is the fleet-wide figure that went in; `concurrencyPerReplica`
+    // is the share one replica holds, and is what vram/vramDetail describe.
+    prefixReuse, ctxTokens, concurrency, concurrencyPerReplica, replicas, gpusPerReplica,
     selfHostMonthly, apiMonthly, monthlyTokens, fleetUtil, breakdown,
     selfHostPer1M, apiPer1M,
     api,                    // full API-side detail: list vs effective, cache, batch
