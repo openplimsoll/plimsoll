@@ -76,8 +76,14 @@ const series = []
 // What the log actually contains, gathered before the --id and --field filters run.
 // A name that matches nothing empties the set before any comparison, and the caller
 // cannot otherwise tell that from a genuinely quiet period.
+//
+// Per id as well as in aggregate, because the sources are not homogeneous: of the 56
+// ids in token-prices only 28 record cacheRead, and in openrouter command-r-plus is
+// the single id with no tpMed. A field present somewhere in the source is therefore
+// no evidence that the id actually asked about records it.
 const knownIds = new Set()
 const knownFields = new Set()
+const fieldsById = new Map()
    const latestDate = runs.length
     ? Date.parse(runs[runs.length - 1].date)
     : Date.now()
@@ -94,7 +100,14 @@ const knownFields = new Set()
       const fields = numericFields(observation.v)
 
       knownIds.add(observation.id)
-      for (const name of Object.keys(fields)) knownFields.add(name)
+
+      let own = fieldsById.get(observation.id)
+      if (!own) fieldsById.set(observation.id, own = new Set())
+
+      for (const name of Object.keys(fields)) {
+        knownFields.add(name)
+        own.add(name)
+      }
 
       if (id && observation.id !== id) continue
 
@@ -151,6 +164,9 @@ const knownFields = new Set()
     series,
     knownIds: [...knownIds].sort(),
     knownFields: [...knownFields].sort(),
+    knownFieldsById: Object.fromEntries(
+      [...fieldsById.entries()].map(([entity, names]) => [entity, [...names].sort()])
+    ),
     latest: Object.fromEntries(
       [...latest.entries()].map(([key, value]) => [key, value])
     )
@@ -214,8 +230,15 @@ if (id && !report.knownIds.includes(id)) {
   process.exit(1)
 }
 
-if (field && !report.knownFields.includes(field)) {
-  console.error(`No numeric field named "${field}" in ${source}. Known fields: ${report.knownFields.join(', ') || '(none)'}`)
+// Once an --id has narrowed the question to one entity, the inventory that matters is
+// that entity's. Checking against the whole source would let `--id qwen3-next-80b
+// --field cacheRead` through on the strength of some other model recording cacheRead,
+// and answer with the same authoritative silence this guard exists to prevent.
+const scope = id ? ` on "${id}"` : ''
+const fieldsInScope = id ? report.knownFieldsById[id] : report.knownFields
+
+if (field && !fieldsInScope.includes(field)) {
+  console.error(`No numeric field named "${field}"${scope} in ${source}. Known fields${scope}: ${fieldsInScope.join(', ') || '(none)'}`)
   process.exit(1)
 }
 

@@ -14,8 +14,6 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { buildTrends } from '../scripts/trend.mjs'
-
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
 const SUBMISSION = join(ROOT, 'data', 'benchmarks', '2026-11-30-nvidia-rtx-a4000-qwen3-0.6b.json')
 
@@ -176,26 +174,6 @@ test('ingest-benchmarks still reports the span when concurrency was actually swe
   })
 })
 
-test('trend names the ids and fields a source holds, so a filter that matched nothing is visible', () => {
-  const runs = [{
-    date: '2026-11-01',
-    digest: { k: 'digest', t: '2026-11-01', live: true },
-    observations: [{ k: 'obs', t: '2026-11-01', id: 'h100', v: { median: 10, n: 4 } }]
-  }]
-
-  const report = buildTrends(runs, {})
-
-  assert.deepEqual(report.knownIds, ['h100'])
-  assert.deepEqual(report.knownFields, ['median', 'n'])
-
-  // The filters must not narrow the inventory, or an unknown name would look known
-  // exactly when it matters.
-  const filtered = buildTrends(runs, { id: 'h1OO', field: 'mdeian' })
-  assert.equal(filtered.movements.length, 0)
-  assert.deepEqual(filtered.knownIds, ['h100'])
-  assert.deepEqual(filtered.knownFields, ['median', 'n'])
-})
-
 test('trend refuses an --id or --field that does not exist rather than reporting stability', () => {
   const unknownField = run('trend.mjs', ['--source', 'gpu-prices', '--field', 'mdeian'])
   assert.equal(unknownField.status, 1, unknownField.stdout)
@@ -212,4 +190,34 @@ test('trend refuses an --id or --field that does not exist rather than reporting
   // A name that does exist must still report normally.
   const known = run('trend.mjs', ['--source', 'gpu-prices', '--id', 'h100', '--field', 'median'])
   assert.equal(known.status, 0, known.stderr)
+})
+
+test('trend refuses a --field the chosen --id never records, though the source holds it', () => {
+  // Checking --field against the whole source is not enough. These two pairs are
+  // live in the committed log today: 28 of token-prices' 56 ids record cacheRead,
+  // and command-r-plus is the one openrouter id without tpMed. Before the per-id
+  // check both reported "No recorded movements in this window." with exit 0 — an
+  // authoritative no about a series that was never recorded.
+  const absentHere = run('trend.mjs', [
+    '--source', 'token-prices', '--id', 'qwen3-next-80b', '--field', 'cacheRead'
+  ])
+  assert.equal(absentHere.status, 1, absentHere.stdout)
+  assert.match(absentHere.stderr, /No numeric field named "cacheRead" on "qwen3-next-80b"/)
+  // The refusal must name what this id does record, not what the source does.
+  assert.match(absentHere.stderr, /Known fields on "qwen3-next-80b": in, n, out/)
+  assert.doesNotMatch(absentHere.stdout, /No recorded movements/)
+
+  const noLatency = run('trend.mjs', [
+    '--source', 'openrouter', '--id', 'command-r-plus', '--field', 'tpMed'
+  ])
+  assert.equal(noLatency.status, 1, noLatency.stdout)
+  assert.match(noLatency.stderr, /No numeric field named "tpMed" on "command-r-plus"/)
+
+  // Positive control: an id that does record cacheRead must still report normally,
+  // so the guard refuses missing evidence rather than refusing the pairing itself.
+  const present = run('trend.mjs', [
+    '--source', 'token-prices', '--id', 'deepseek-v4-pro', '--field', 'cacheRead'
+  ])
+  assert.equal(present.status, 0, present.stderr)
+  assert.match(present.stdout, /Field: cacheRead/)
 })
