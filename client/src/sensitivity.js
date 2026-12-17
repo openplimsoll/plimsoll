@@ -5,14 +5,6 @@
 // either. This module derives the closed form, locates the discontinuities, and
 // measures the local elasticities, so the claim can be checked rather than believed.
 //
-// KNOWN STALE, AND SAID SO RATHER THAN LEFT TO BE DISCOVERED: the closed form
-// below, and fitBoundaries() with it, still size a replica from the WHOLE fleet's
-// concurrency N. §5.2 now reads M = W + k·C·CEIL(N/p)/1e9 — a request is in flight
-// on one replica, so its cache is held once — and hwcalc.js was corrected to match.
-// The cliff view this module feeds is therefore early for any fleet of more than
-// one replica. It is not fixed here because another change owns this file; the
-// comment states what the code does, not what the paper says it should. Issue #92.
-//
 // ── The closed form ──────────────────────────────────────────────────────────
 //
 // Let, per request:  i = input tokens, o = output tokens, r = prefix reuse,
@@ -24,10 +16,16 @@
 //
 //   work per billable token      w = [ o + i(1-r)/s ] / (i + o)
 //   concurrency at peak          N = T·R·o / (86400·P·(i+o))
-//   VRAM per replica             M = W + k·C·N/1e9 + overhead(W)
-//   GPUs per replica             g = CEIL( M / V )
 //   replicas for throughput      p = CEIL( T·R·w / (1440·60·tau) )
+//   VRAM per replica             M = W + k·C·CEIL(N/p)/1e9 + overhead(W)
+//   GPUs per replica             g = CEIL( M / V )
 //   $ per 1M billable tokens     $ = [ c·g·p + F ] · 1e6 / (30·T)
+//
+// N is FLEET-WIDE — a request is in flight on exactly one replica, so its cache is
+// held once, by the replica it was routed to, and a replica is sized for CEIL(N/p)
+// of them. p is written above M despite tau depending on g, which depends on M:
+// that is a fixed point rather than a circular definition, and it settles in one
+// step because throughput carries no GPU-count term (§6). hwcalc.js walks it.
 //
 // ── Why it is not linear ─────────────────────────────────────────────────────
 //
@@ -71,13 +69,24 @@ export function workFactor({ avgIn, avgOut, prefixReuse = 0 }) {
 // practitioner can actually move: context tokens, and concurrent requests.
 //
 // Solving M(C, N) = g·V for the free variable, holding the other fixed.
-export function fitBoundaries(model, gpu, precision, { ctxTokens, concurrency }) {
+//
+// `concurrency` is the FLEET figure deriveConcurrency() returns, and a replica
+// holds only the share routed to it. Callers that know the fleet shape should pass
+// `replicas` and `concurrencyPerReplica` straight from gpusForDemand(), so this
+// gauge is sized from the same share the cost model provisions for rather than
+// re-deriving it; the fallback reproduces that share from the fleet figure, and at
+// one replica — every row the paper publishes — the two are the same number.
+export function fitBoundaries(model, gpu, precision,
+  { ctxTokens, concurrency, replicas = 1, concurrencyPerReplica }) {
+  const p = Math.max(1, replicas)
+  const replicaConc = Math.max(1, concurrencyPerReplica ?? Math.ceil(concurrency / p))
+
   // The card must be NAMED, not defaulted. vramBreakdown decides whether a replica
   // spans more than one GPU — and therefore whether it is charged a collectives
   // allowance at all — against the card it is told about, falling back to 80GB when
   // it is not. Sizing the replica against 80GB and then dividing by the real card's
   // VRAM labels this gauge with a fleet the cost model does not build.
-  const b = vramBreakdown(model, precision, { ctxTokens, concurrency, gpuVram: gpu.vram })
+  const b = vramBreakdown(model, precision, { ctxTokens, concurrency: replicaConc, gpuVram: gpu.vram })
   const k = kvBytesPerToken(model, precision)
   const gpus = Math.max(1, Math.ceil(b.total / gpu.vram))
 
@@ -105,15 +114,25 @@ export function fitBoundaries(model, gpu, precision, { ctxTokens, concurrency })
   // Llama 3.3 70B — always understating the budget, so every cliff it reported
   // arrived earlier than the model it was inverting would have put it.
   const kvAllowedAt = (n) => n * gpu.vram - fixedGB * (1 + f)
-  const kvPerCtxToken = (k * concurrency) / 1e9   // GB per token of context
-  const kvPerRequest = (k * ctxTokens) / 1e9      // GB per concurrent request
+  const kvPerCtxToken = (k * replicaConc) / 1e9   // GB per token of context
+  const kvPerRequest = (k * ctxTokens) / 1e9      // GB per request HELD BY THIS REPLICA
 
   const headroomGB = kvAllowedAt(gpus) - b.kv
   const nextCtx = kvPerCtxToken > 0 ? ctxTokens + headroomGB / kvPerCtxToken : Infinity
-  const nextConc = kvPerRequest > 0 ? concurrency + headroomGB / kvPerRequest : Infinity
+  // The concurrency boundary is found on the replica and reported fleet-wide, since
+  // the fleet figure is what went in and what the UI shows beside it. Holding the
+  // replica count fixed, a replica's share grows in proportion to the fleet's, so
+  // the ratio carries across; at one replica this is the old arithmetic unchanged.
+  const nextConc = kvPerRequest > 0
+    ? concurrency * ((replicaConc + headroomGB / kvPerRequest) / replicaConc)
+    : Infinity
 
   return {
     gpusPerReplica: gpus,
+    replicas: p,
+    // The share this gauge sized the replica for, so a caller can check it against
+    // the share the cost model provisioned rather than assume they agree.
+    concurrencyPerReplica: replicaConc,
     kvGB: b.kv,
     totalGB: b.total,
     headroomGB: Math.max(0, headroomGB),
@@ -217,9 +236,18 @@ export function analyseOperatingPoint(model, gpu, precision, base) {
   const concurrency = deriveConcurrency({
     peakTokPerMin: w.peakTokPerMin, avgTokensIn: base.avgIn, avgTokensOut: base.avgOut
   })
-  const fit = fitBoundaries(model, gpu, precision, { ctxTokens: base.ctxTokens, concurrency })
   const wf = workFactor(base)
+  // Measured before the cliff is located, not after: the gauge has to be drawn
+  // against the replica the cost model actually builds, and only the cost model
+  // knows how many replicas the throughput ceiling asks for — which is what decides
+  // the share of the fleet's concurrency any one of them holds.
   const el = elasticities(model, gpu, precision, base)
+  const fit = fitBoundaries(model, gpu, precision, {
+    ctxTokens: base.ctxTokens,
+    concurrency,
+    replicas: el.at.e?.replicas ?? 1,
+    concurrencyPerReplica: el.at.e?.concurrencyPerReplica
+  })
   // Which ceiling binds decides which inputs matter at all.
   const bound = fit.stepUsed > 0.5 ? 'memory' : 'throughput'
   return { workload: w, concurrency, fit, workFactor: wf, ...el, bound, constants: { PREFILL_SPEEDUP, PER_STREAM_DECODE } }

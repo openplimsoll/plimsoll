@@ -86,7 +86,7 @@
   <!-- the comparison panel: the finding -->
   <rect x="92" y="382" width="972" height="72" rx="10" fill="#f5f5f7" stroke="#d2d2d7"/>
   <circle cx="116" cy="404" r="5" fill="#34c759"/>
-  <text x="130" y="408" font-size="12.5" fill="#1d1d1f"><tspan font-weight="700">Mid-step, 2,500 tokens.</tspan> 11% of the step consumed. Elasticity of context <tspan font-weight="700" fill="#34c759">0.00</tspan> · of volume <tspan font-weight="700" fill="#34c759">-1.00</tspan> (growth dilutes fixed cost)</text>
+  <text x="130" y="408" font-size="12.5" fill="#1d1d1f"><tspan font-weight="700">Mid-step, 2,500 tokens.</tspan> 4% of the step consumed. Elasticity of context <tspan font-weight="700" fill="#34c759">0.00</tspan> · of volume <tspan font-weight="700" fill="#34c759">-1.00</tspan> (growth dilutes fixed cost)</text>
   <circle cx="116" cy="432" r="5" fill="#ff9f0a"/>
-  <text x="130" y="436" font-size="12.5" fill="#1d1d1f"><tspan font-weight="700">Near the riser, 4,500 tokens.</tspan> 96% consumed. Elasticity of context <tspan font-weight="700" fill="#c67700">1.76</tspan> · of volume <tspan font-weight="700" fill="#c67700">+0.76</tspan> — growth now buys hardware</text>
+  <text x="130" y="436" font-size="12.5" fill="#1d1d1f"><tspan font-weight="700">Near the riser, 4,500 tokens.</tspan> 84% consumed. Elasticity of context <tspan font-weight="700" fill="#c67700">1.76</tspan> · of volume <tspan font-weight="700" fill="#c67700">+0.76</tspan> — growth now buys hardware</text>
 </svg>
