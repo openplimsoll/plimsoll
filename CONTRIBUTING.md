@@ -121,8 +121,10 @@ protects it, and the re-pin ritual for moving the paper.
 
 **Correcting the KV-cache architecture table.** The highest-value contribution, and
 it needs no knowledge of this codebase. `KV_ARCH` in `client/src/hwdata.js` holds
-attention parameters for 15 of 55 catalogue models; the other 40 are estimated, and
-the estimates drive fleet sizing directly. One model card, four numbers, one citation.
+attention parameters that are `published` for 16 of 55 catalogue models; the other 39
+are estimated, and the estimates drive fleet sizing directly. Count grades, not rows:
+the table has more rows than that, two of which carry their own `estimate` basis.
+One model card, four numbers, one citation.
 See [the tracking issue](../../issues) and `docs/kv-architecture-wanted.md`.
 
 **Adding a model to the catalogue.** New open-weight releases go stale fast. See

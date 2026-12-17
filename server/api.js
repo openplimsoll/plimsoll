@@ -1,5 +1,6 @@
 // Public, read-only JSON API over the same self-host-vs-neocloud economics engine
 // the UI uses. Consumed by the web app and by other agents (see SKILL.md).
+import { readFileSync } from 'node:fs'
 import { GPUS, PRECISIONS, NEOCLOUDS, pricedModels, servingPrecisionFor } from '../client/src/hwdata.js'
 import { modelEconomics, deriveWorkload, deriveConcurrency, apiPricing, WORKLOAD_SHAPES } from '../client/src/hwcalc.js'
 import { budgetPlan, cumulative, budgetVerdict } from '../client/src/budget.js'
@@ -11,6 +12,7 @@ import { SOURCE_LAYERS, KNOWN_GAPS, CREDITS, CONFIDENCE_META } from '../client/s
 // here reads identically to the one on the page it describes.
 import { money } from '../client/src/calc.js'
 import { crossCheck, jurisdictions, freshness, servingPrecisionMap, disclosureSummary } from './openrouter.js'
+import { analyseHistory } from './history.js'
 
 const BASE = {
   amortMonths: 36, kwhCost: 0.12, pue: 1.3, overheadPct: 15,
@@ -47,6 +49,28 @@ function parseBool(raw) {
   if (BOOL_FALSE.includes(v)) return false
   return null
 }
+
+// The price-decline caveat is computed from the series, not remembered. It used to
+// read "~0.98x/yr for a fixed basket over 18 months ... cheapest available fell
+// ~46%/yr" and name /api/history in the same sentence — an endpoint which, over the
+// committed series, answers 0.964x over 20 months and 33.9%/yr (#102). A caller
+// reading both got a switch rate 1.35x too fast from the one that was prose.
+//
+// Read once at import, like history.js's own cache: the file is rebuilt by CI
+// between deployments, never during a process's life.
+const PRICE_HISTORY = (() => {
+  try {
+    return analyseHistory(JSON.parse(readFileSync(new URL('./price-history.json', import.meta.url), 'utf8')))
+  } catch {
+    return null
+  }
+})()
+
+// Without the series there is no rate to quote, so none is quoted. The alternative —
+// falling back to a figure typed in here — is exactly the failure above.
+const DECLINE_CAVEAT = PRICE_HISTORY
+  ? `Reconstructed from the LiteLLM price history (see /api/history, graded \`derived\`): per-model list prices are STICKY (~${PRICE_HISTORY.fixedBasket.annualMultiple}x/yr for a fixed basket over ${PRICE_HISTORY.window.months} months). The fall comes from cheaper NEW models arriving (cheapest available went $${PRICE_HISTORY.cheapestAvailable.fromUSD.toFixed(3)} -> $${PRICE_HISTORY.cheapestAvailable.toUSD.toFixed(3)}/1M, ~${Math.round(PRICE_HISTORY.cheapestAvailable.annualDeclinePct)}%/yr). The widely-quoted ~10x/year is not supported for per-token list prices. The window slides as the series is rebuilt, so call /api/history for the current figures.`
+  : 'Per-model list prices are STICKY; the fall comes from cheaper NEW models arriving, and the widely-quoted ~10x/year is not supported for per-token list prices. This deployment has no price history file, so no rate is quoted here — call /api/history.'
 
 // Every query param /api/decide understands, with the range each one is answerable
 // over. Written down rather than inferred, because the failure this prevents is the
@@ -411,7 +435,7 @@ export function computeDecision(q, feed, gpuFeed, orSnap, { validate = true } = 
     pricesAsOf: feed?.asOf || null,
     caveats: [
       'Throughput (tokens/sec) is fitted to third-party vLLM serving benchmarks at batch 256, not measured in-house; it has no batch-size or context-length term.',
-      'Measured from the LiteLLM price history (see /api/history): per-model list prices are STICKY (~0.98x/yr for a fixed basket over 18 months). The fall comes from cheaper NEW models arriving (cheapest available fell ~46%/yr). The widely-quoted ~10x/year is not supported for per-token list prices.',
+      DECLINE_CAVEAT,
       'Different models use different tokenizers, so token-based price comparisons across models are approximate.',
       m.price.source === 'curated'
         // This read "cache and batch discounts are not applied" and was wrong about

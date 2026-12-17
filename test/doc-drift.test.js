@@ -21,10 +21,11 @@
 
 import { test, describe } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync, writeFileSync, readdirSync, existsSync } from 'node:fs'
+import { readFileSync, readdirSync, existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
+import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { MODELS, KV_ARCH, kvArchFor } from '../client/src/hwdata.js'
 import { CONFIDENCE_META } from '../client/src/sources.js'
 import { analyseHistory } from '../server/history.js'
@@ -42,19 +43,22 @@ const GENERATORS = [
 describe('generated documents match their generators', () => {
   for (const [doc, script, command] of GENERATORS) {
     test(`${doc} is what ${script} emits`, () => {
-      // Both generators write their file directly and offer no dry-run, so the only
-      // way to see their output is to let them write and then put the file back.
-      // When the document is in sync the rewrite is byte-identical, so nothing is
-      // disturbed; when it is not, the test fails and restores the committed copy
-      // rather than leaving a surprise in the working tree.
-      const committed = read(doc)
+      // Generate somewhere else and compare, rather than letting the generator
+      // overwrite the committed file and restoring it afterwards. The restore-based
+      // version was correct in isolation and wrong in the suite: run-tests.mjs hands
+      // every file to `node --test` at once, three other suites read METHODOLOGY.md,
+      // and for the length of the regeneration they could read a document this test
+      // had replaced. Both generators take an output path for exactly this.
+      const dir = mkdtempSync(join(tmpdir(), 'plimsoll-docgen-'))
+      const out = join(dir, basename(doc))
       let regenerated
       try {
-        execFileSync(process.execPath, [join(ROOT, script)], { cwd: ROOT, stdio: 'pipe' })
-        regenerated = read(doc)
+        execFileSync(process.execPath, [join(ROOT, script), out], { cwd: ROOT, stdio: 'pipe' })
+        regenerated = readFileSync(out, 'utf8')
       } finally {
-        writeFileSync(join(ROOT, doc), committed)
+        rmSync(dir, { recursive: true, force: true })
       }
+      const committed = read(doc)
       assert.equal(regenerated, committed,
         `${doc} is stale against its generator — run \`${command}\` and commit the result`)
     })
@@ -64,7 +68,9 @@ describe('generated documents match their generators', () => {
 // --- 2. Counts stated in prose match the counts the data produces ----------
 
 // Prose files are scanned wholesale so that a new document inherits the check.
-const PROSE = ['README.md', 'SKILL.md', 'METHODOLOGY.md', 'CONTRIBUTING.md', 'GOVERNANCE.md']
+// claude.md is named explicitly: it is the file an agent reads before changing
+// anything here, and it stated both of the numbers this file exists to catch.
+const PROSE = ['README.md', 'SKILL.md', 'METHODOLOGY.md', 'CONTRIBUTING.md', 'GOVERNANCE.md', 'claude.md']
   .concat(walk('docs'))
   .concat(walk('.github'))
 
@@ -77,14 +83,11 @@ function walk(dir, out = []) {
   return out
 }
 
-// Three documents outside this change's scope still carry the superseded KV counts
-// and the four-rung grade ladder: CONTRIBUTING.md, .github/STARTER_ISSUES/04-kv-architecture.md
-// and claude.md. They are listed here so the check can land now rather than wait;
-// deleting an entry, once that file is corrected, is the whole of the follow-up.
-const NOT_YET_CORRECTED = new Set([
-  'CONTRIBUTING.md',
-  '.github/STARTER_ISSUES/04-kv-architecture.md'
-])
+// There is no exemption list. An earlier draft carried one, holding the three files
+// that still had the superseded counts — and its comment named claude.md while the
+// set did not, so the one document it claimed to be tracking was neither corrected
+// nor checked. An exemption that can disagree with its own explanation is worse than
+// the drift it defers, so the three files were corrected instead.
 
 // The paper records its own corrections, so it is allowed to quote the counts it withdrew.
 const KEEPS_ITS_OWN_HISTORY = new Set([
@@ -92,7 +95,7 @@ const KEEPS_ITS_OWN_HISTORY = new Set([
   'docs/review-actions.md'
 ])
 
-const SKIP = (f) => NOT_YET_CORRECTED.has(f) || KEEPS_ITS_OWN_HISTORY.has(f)
+const SKIP = (f) => KEEPS_ITS_OWN_HISTORY.has(f)
 
 const kvPublished = MODELS.filter((m) => kvArchFor(m)?.basis === 'published').length
 const kvEstimated = MODELS.length - kvPublished

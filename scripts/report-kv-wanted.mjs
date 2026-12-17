@@ -6,19 +6,26 @@
 // loses the people who did it.
 //
 // Run: npm run report:kv
+//
+// An optional argument redirects the output, so a caller can see what the generator
+// emits without overwriting the committed document — see the same note in
+// scripts/make-methodology.mjs for why the staleness check needs that.
 
 import { writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { dirname, join } from 'node:path'
+import { dirname, join, relative, resolve } from 'node:path'
 import { MODELS, KV_ARCH } from '../client/src/hwdata.js'
 
-const out = join(dirname(fileURLToPath(import.meta.url)), '..', 'docs', 'kv-architecture-wanted.md')
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
+const out = process.argv[2] ? resolve(process.argv[2]) : join(ROOT, 'docs', 'kv-architecture-wanted.md')
 
 // A model is "wanted" if it has no entry OR its entry is itself an estimate.
-// Having a row is not the same as having published parameters: two rows (the
-// DeepSeek pair) are hand-entered estimates, and counting rows reported 17
-// published where the truth is 15 — an overstatement of the project's own
-// evidence, repeated in the paper, METHODOLOGY.md and four other files.
+// Having a row is not the same as having published parameters: two of the rows (the
+// DeepSeek pair) are hand-entered estimates, so counting rows overstates the
+// project's own evidence by exactly two — an error that was repeated in the paper,
+// METHODOLOGY.md and four other files. Deliberately no figures in this comment: it
+// carried "reported 17 published where the truth is 15", and when the table grew to
+// 18 rows the note written to prevent the mistake contained it.
 const isPublished = (id) => KV_ARCH[id] && (KV_ARCH[id].basis ?? 'published') === 'published'
 const missing = MODELS.filter((m) => !isPublished(m.id))
 const have = MODELS.filter((m) => isPublished(m.id))
@@ -77,4 +84,4 @@ ${rows}
 `
 
 writeFileSync(out, doc)
-console.log(`Wrote docs/kv-architecture-wanted.md — ${missing.length} wanted, ${have.length} published, ${MODELS.length} total`)
+console.log(`Wrote ${relative(ROOT, out)} — ${missing.length} wanted, ${have.length} published, ${MODELS.length} total`)
