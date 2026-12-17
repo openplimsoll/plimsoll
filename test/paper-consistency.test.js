@@ -86,7 +86,8 @@ const PAPER_ALLOWED = [
          'withdraws it nine lines below, and the Paper tab renders it to users. It is ' +
          'listed so the scan fails on a SECOND occurrence instead of failing on none, ' +
          'and so this list goes red when the heading is fixed and the entry is not. ' +
-         'Retitling §6 is a change to the paper, which this list cannot make for it.'
+         'Retitling §6 is an editorial change to the archived paper, which this list ' +
+         'cannot make for it. Tracked as #121 — named, not deferred in silence.'
   }
 ]
 const PAPER_REL = relative(ROOT, PAPER).replace(/\\/g, '/')

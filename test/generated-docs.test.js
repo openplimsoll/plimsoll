@@ -126,27 +126,28 @@ describe('generated documents', () => {
     // The file says "Do not edit by hand", which is worth nothing unless something
     // checks that nobody did and that the generator was re-run after the model moved.
     //
-    // Skipped, and said out loud rather than left to look like a pass: it fails
-    // today, and the fix is not in this file. The committed METHODOLOGY.md predates
-    // PR #83 (KV published 15 of 55, the model now yields 16) and PR #86 (layer 12
-    // renamed to regional power & colocation costs). Regenerating it is issue #102's
-    // change and METHODOLOGY.md is its file. Unskip when #102 lands.
+    // It was briefly committed skipped, because it failed for real: METHODOLOGY.md
+    // predated PR #83 (KV published 15 of 55; the live model yields 16) and PR #86
+    // (layer 12 renamed to regional power & colocation costs). A skip is not a
+    // deferral in this repository — .github/workflows/ci.yml fails the suite on any
+    // skipped test — and a pull request whose subject is tests that cannot fail has
+    // no business parking one behind `skip`. The document is regenerated in the same
+    // commit, so the assertion is live and the drift it was written for is gone.
     describe(`${file} (drift)`, () => {
-      test('the committed file is what the generator produces',
-        { skip: 'fails until #102 regenerates METHODOLOGY.md; see the note above' }, () => {
-          const committed = versions.committed.replace(/\r\n/g, '\n').split('\n')
-          const generated = versions.generated.replace(/\r\n/g, '\n').split('\n')
-          const changed = []
-          for (let i = 0; i < Math.max(committed.length, generated.length); i++) {
-            if (committed[i] === generated[i]) continue
-            changed.push(
-              `  line ${i + 1}\n    committed: ${committed[i] ?? '(absent)'}\n` +
-              `    generated: ${generated[i] ?? '(absent)'}`)
-          }
-          assert.deepEqual(changed, [],
-            `\n${file} has drifted from scripts/${script}. Run \`npm run docs:methodology\`:\n` +
-            changed.join('\n') + '\n')
-        })
+      test('the committed file is what the generator produces', () => {
+        const committed = versions.committed.replace(/\r\n/g, '\n').split('\n')
+        const generated = versions.generated.replace(/\r\n/g, '\n').split('\n')
+        const changed = []
+        for (let i = 0; i < Math.max(committed.length, generated.length); i++) {
+          if (committed[i] === generated[i]) continue
+          changed.push(
+            `  line ${i + 1}\n    committed: ${committed[i] ?? '(absent)'}\n` +
+            `    generated: ${generated[i] ?? '(absent)'}`)
+        }
+        assert.deepEqual(changed, [],
+          `\n${file} has drifted from scripts/${script}. Run \`npm run docs:methodology\`:\n` +
+          changed.join('\n') + '\n')
+      })
     })
   }
 })

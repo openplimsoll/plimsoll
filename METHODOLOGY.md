@@ -47,7 +47,7 @@ read as directional. The live machine-readable form of this table is at
 | 9 | Serving throughput (tokens/sec) | Published vLLM / SGLang serving benchmarks | `published` | manual, dated | These are benchmarks someone else ran, not measurements we made — and throughput swings ~100x across batch sizes, so they assume a throughput-optimised configuration at high concurrency. Very large MoE models needing many GPUs purely to hold expert weights (DeepSeek V3) run far slower than this predicts; that case is flagged rather than fitted, on a single data point. |
 | 10 | Capability tier | Editorial, informed by public benchmark reporting | `estimate` | manual, dated | NOT A BENCHMARK SCORE, and the only number here without a dated feed behind it. The industry reference (Artificial Analysis Intelligence Index) is not openly redistributable, and the open HuggingFace leaderboard is archived and covers no closed models — so nothing available ranks this catalog end to end. Treat a one-tier gap as noise. |
 | 11 | Data-control options (ZDR, dedicated, in-region) | Provider policies and documentation | `published` | manual, dated | ZDR terms differ materially between providers, and between self-serve and negotiated agreements. This is a map of the options, not a compliance opinion — read the policy for the provider you would actually use. |
-| 12 | Power, space & staffing | Public energy statistics and colocation market ranges | `published` | manual, dated | Single global defaults — electricity and colo pricing vary enormously by region. Staffing cost is a placeholder for your real team cost, and it is the figure most calculators omit entirely. |
+| 12 | Regional power & colocation costs | IEA Electricity 2025; CBRE / CPG 2025; Cushman & Wakefield India H1 2025 | `published` | manual, dated | Electricity benchmarks represent large industrial customers, not every local tariff. Colocation values are market asking-rent benchmarks; derived midpoints are not direct quotes. |
 | 13 | Routing split defaults | Published routing research (RouteLLM and successors) | `published` | manual, dated | Directional defaults, not a measurement of YOUR traffic. Reported hard-shares span roughly 14–40% depending on task and router. Routing cost itself is not modelled at all. |
 | 14 | Cache & batch discounts | Provider published rates (via the LiteLLM feed) + provider documentation | `observed` | every 6 hours | Cache modelling is simple: input tokens only, no cache-WRITE premium and no TTL expiry. Real savings depend on how much of your prompt is genuinely reused. |
 
@@ -108,8 +108,8 @@ tool will not.
 
 ### 4.2 KV-cache architecture
 
-Attention parameters are `published` for **15 of 55** catalogue models and
-estimated for the remaining 40. Because KV now drives fleet size directly, an error here is
+Attention parameters are `published` for **16 of 55** catalogue models and
+estimated for the remaining 39. Because KV now drives fleet size directly, an error here is
 not cosmetic. The list of models still needing them is
 [`docs/kv-architecture-wanted.md`](docs/kv-architecture-wanted.md) — the cheapest
 useful contribution anyone can make.
