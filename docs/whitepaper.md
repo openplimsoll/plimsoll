@@ -76,7 +76,7 @@ infrastructure are not the same decision, and "should we self-host?" has no answ
 that survives the removal of "for what workload."
 
 Two more results that change procurement conversations. **Whether the model fits one
-GPU matters more than its parameter count** — only 38% of catalogue models fit a single
+GPU matters more than its parameter count** — only 36% of catalogue models fit a single
 H100 at the precision providers actually serve, and one needing four cards to *fit*
 costs roughly four times as much for the same aggregate tokens. And **prices are not
 falling tenfold a year**: across a fixed basket of the same models over twenty months
