@@ -484,9 +484,17 @@ export function apiPricing(price, { monthlyTokens, outputShare, cacheHitPct = 0,
 // replica is. Today it settles after one step, because throughputFor() carries no
 // GPU-count term (that is §6's finding), so replicaTokMin does not move when the
 // replica is resized. It is written as a fixed point anyway so that it stays
-// correct if throughput ever gains such a term, and the passes are capped: a
-// fleet that will not settle keeps the LARGEST replica count it has seen, which
-// is the direction that does not under-provision.
+// correct if throughput ever gains such a term.
+//
+// The walk is capped, and a cap has to err in SOME direction. It errs HIGH. If
+// the passes run out while the last sizing still asks for more replicas than it
+// was sized at, the fleet is DEPLOYED at that larger, asked-for count rather than
+// at the smaller count it was sized at. Both of the resulting errors then point
+// the same way: each replica was sized to hold ceil(C/sized) requests, which is
+// MORE than the ceil(C/deployed) it would actually be routed, and the deployed
+// count covers peak demand by the definition of `needed`. Erring the other way
+// would print a fleet that cannot serve the traffic it is costed for, and a $/1M
+// computed from it would read as a bargain.
 const FLEET_FIXED_POINT_PASSES = 8
 
 export function gpusForDemand(model, gpu, precision, peakTokPerMin, serving) {
@@ -502,22 +510,32 @@ export function gpusForDemand(model, gpu, precision, peakTokPerMin, serving) {
     return { concurrencyPerReplica, gpusPerReplica, replicaTokMin, needed }
   }
 
-  let replicas = 1
-  let fleet = sizeFor(replicas)
-  for (let pass = 0; pass < FLEET_FIXED_POINT_PASSES && fleet.needed !== replicas; pass++) {
-    replicas = Math.max(replicas, fleet.needed)
-    fleet = sizeFor(replicas)
+  // The walk only ever goes up: giving a replica a smaller share of the
+  // concurrency can only make it smaller, and a smaller replica is never faster,
+  // so `needed` never falls as `sizedAt` rises.
+  let sizedAt = 1
+  let fleet = sizeFor(sizedAt)
+  for (let pass = 0; pass < FLEET_FIXED_POINT_PASSES && fleet.needed > sizedAt; pass++) {
+    sizedAt = fleet.needed
+    fleet = sizeFor(sizedAt)
   }
 
   const { concurrencyPerReplica, gpusPerReplica, replicaTokMin } = fleet
+  // Settled when the two agree. If they do not — the passes ran out — deploy the
+  // count the last sizing ASKED for, not the smaller one it was sized at, so the
+  // fleet still covers peak demand. See the note above on which way to err.
+  const replicas = Math.max(sizedAt, fleet.needed)
   const numGpus = gpusPerReplica * replicas
   return {
     numGpus,
     replicas,
     gpusPerReplica,
     replicaTokMin,
-    // What ONE replica was sized to hold. The fleet total is this x replicas, and
-    // it should come back to the concurrency that went in, give or take ceiling.
+    // What ONE replica was sized to hold. Where the sizing settled — which is
+    // every case the catalogue produces — this times `replicas` comes back to the
+    // concurrency that went in, give or take ceiling. Where it did not settle,
+    // `replicas` is the larger deployed count, so the product overshoots: the
+    // deliberate direction, since each replica is then routed less than it holds.
     concurrencyPerReplica,
     fleetConcurrency,
     floorVram: gpusPerReplica,
