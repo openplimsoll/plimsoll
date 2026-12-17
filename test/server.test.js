@@ -389,6 +389,31 @@ describe('/api/decide refuses inputs it does not understand', () => {
 
 const round2 = (n) => Math.round(n * 100) / 100
 
+// Two feeds on two cadences in one payload. `pricesAsOf` is the 6-hourly LiteLLM
+// feed's; `secondSource` is medians over the weekly OpenRouter snapshot. A caller
+// reading the one date over both is told the OpenRouter side was priced today —
+// the §3 failure of docs/architecture.md, on the JSON surface agents consume.
+describe('/api/decide dates each feed from the feed it came from', () => {
+  test('secondSource carries the OpenRouter snapshot\'s own vintage', async () => {
+    const or = await (await fetch(`${BASE}/api/openrouter`)).json()
+    assert.equal(or.available, true, 'no OpenRouter snapshot served — this test would prove nothing')
+
+    const body = await (await fetch(`${BASE}/api/decide?model=deepseek-v3&dailyRequests=200000`)).json()
+    const ss = body.secondSource
+    assert.ok(ss, 'deepseek-v3 is in the committed snapshot, so it must cross-check')
+
+    // Derived from the snapshot that produced the medians, not from the payload.
+    assert.equal(ss.asOf, or.fetchedAt)
+    assert.equal(ss.ageDays, or.ageDays)
+    assert.equal(ss.stale, or.stale)
+    assert.ok(ss.note.includes(ss.asOf), `the quotable part of the block states no date: ${ss.note}`)
+    // And pricesAsOf still dates the feed it always dated — the one that priced
+    // neocloud — so the two vintages are reported side by side, not merged.
+    assert.equal(typeof body.pricesAsOf, 'string')
+    assert.ok(body.neocloud.inPer1MUSD > 0)
+  })
+})
+
 describe('/api/compare says how much of the catalogue it showed', () => {
   test('a truncated comparison is labelled as truncated and carries its caveats', async () => {
     const res = await fetch(`${BASE}/api/compare?limit=3`)

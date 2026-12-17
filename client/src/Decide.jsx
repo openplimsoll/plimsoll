@@ -120,7 +120,10 @@ export default function Decide({ onNavigate, feed, gpuFeed, history, orInfo }) {
     const mine = models.find((x) => x.id === modelId)?.price?.in
     if (!b?.medianIn || !mine) return null
     const ratio = Math.round((mine / b.medianIn) * 100) / 100
-    return { ...b, openrouterMedianIn: b.medianIn, ratio, agrees: ratio <= 1.5 && ratio >= 1 / 1.5 }
+    // `b` came out of this snapshot, so the snapshot's date is this block's date.
+    // Without it the badge below sat under the page's LiteLLM price stamp and
+    // inherited a date belonging to the other feed.
+    return { ...b, openrouterMedianIn: b.medianIn, ratio, agrees: ratio <= 1.5 && ratio >= 1 / 1.5, asOf: orInfo?.fetchedAt || null, stale: !!orInfo?.stale }
   }, [orInfo, modelId, models])
   // H100 stays the reference card here; live rental price when the feed reached us.
   const GPU = useMemo(() => pricedGpus(gpuFeed).find((g) => g.id === 'h100'), [gpuFeed])
@@ -780,6 +783,9 @@ function PriceProvenance({ model, e, cacheHitPct, batchPct, outputShare, second,
             </span>
             OpenRouter median <b>${second.openrouterMedianIn}</b>/1M in across {second.providers} provider
             {second.providers === 1 ? '' : 's'} — {second.ratio}× vs our LiteLLM figure.
+            {/* The snapshot's own date, not the page's price stamp: this line is a
+                weekly feed quoted beside a 6-hourly one. */}
+            {second.asOf && <em> OpenRouter side from the {second.asOf} snapshot{second.stale ? ', past its weekly refresh' : ''}.</em>}
             {second.agrees === false && <em> Treat this model’s cost as uncertain and check the provider you’d actually use.</em>}
           </div>
           {second.quantization?.mixed && (

@@ -303,8 +303,13 @@ export function computeDecision(q, feed, gpuFeed, orSnap, { validate = true } = 
     frontierAPI: frontier,
     // Second, independent source. Agreement raises confidence; disagreement is
     // reported rather than smoothed away, and serving precision is disclosed so
-    // the self-host precision you picked is compared like for like.
+    // the self-host precision you picked is compared like for like. It carries its
+    // own `asOf`/`ageDays`/`stale`, because it is a different feed on a different
+    // cadence from the one `pricesAsOf` below dates.
     secondSource: crossCheck(m.id, m.price.in, orSnap),
+    // Dates the LiteLLM feed, which priced `neocloud` above — and nothing else in
+    // this payload. One date held over two feeds of different vintages is the §3
+    // failure of docs/architecture.md, and `secondSource` is a second vintage.
     pricesAsOf: feed?.asOf || null,
     caveats: [
       'Throughput (tokens/sec) is fitted to third-party vLLM serving benchmarks at batch 256, not measured in-house; it has no batch-size or context-length term.',

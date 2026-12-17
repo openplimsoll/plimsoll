@@ -144,7 +144,10 @@ function PriceStamp({ feed, feedErr }) {
   )
 }
 
-function Caveats({ history, gpuFeed }) {
+// Exported so the suite can RENDER this panel against a part-live feed and assert
+// on the dates and counts in the text it produces, rather than grepping the source
+// for an expression that has already been fixed once.
+export function Caveats({ history, gpuFeed }) {
   // Both of these describe something elsewhere on the page, so both are derived
   // from the object that holds it rather than from a nearby envelope or from prose.
   const gpu = gpuRentalProvenance(gpuFeed)
@@ -169,7 +172,10 @@ function Caveats({ history, gpuFeed }) {
         </li>
         <li><b>Throughput is fitted to third-party vLLM serving benchmarks at batch 256 — not measured in-house, and with no batch-size or context-length term.</b> Self-host tokens/sec is estimated from model size, not measured — it swings with batch size, context, quantization, and serving engine. Treat break-evens as ballpark.</li>
         <li>
-          <b>GPU rental is live; purchase price is not.</b>{' '}
+          {/* The bold lead is a label too. It read "GPU rental is live" above a
+              sentence saying no card priced live — the same disagreement one
+              element higher up. */}
+          <b>{gpu.anyLive ? 'GPU rental is live; purchase price is not.' : 'GPU rental and purchase price are both dated constants right now.'}</b>{' '}
           {gpu.anyLive
             ? `Rental rates for ${gpu.live.length} of the ${gpu.priced.length} cards priced here come from live marketplace queries as of ${gpu.asOf}, shown as a median with its full spread. That marketplace is community/spot capacity, so enterprise contracts cost more.${gpu.allLive ? '' : ` The remaining ${gpu.constant.length} (${gpu.constant.map((g) => g.name).join(', ')}) found no live offer and are priced from dated constants (${gpu.capexAsOf}) wherever they appear in an estimate.`} Purchase prices remain dated constants (${gpu.capexAsOf}) — no comparable open feed exists.`
             : `No card here priced from the live marketplace feed, so every rental rate on this page is a dated constant (${gpu.capexAsOf}) right now — as are purchase prices, for which no comparable open feed exists.`}

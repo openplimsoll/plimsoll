@@ -19,7 +19,11 @@ export function feedBackedLayers(layers) {
 
 // Live status per layer, so the dates on this page are the dates actually in use
 // rather than a hand-written claim that rots. If a feed is down, this page says so.
-function liveStatus({ feed, gpuFeed, history, coverage }) {
+//
+// Exported so the suite can render the gpu-rental line and assert on the dates and
+// counts it actually contains. A regex over this file fails on the old expression
+// and passes on a new way of writing the same wrong claim.
+export function liveStatus({ feed, gpuFeed, history, coverage }) {
   // Read off the cards that were actually priced, not off the feed envelope:
   // `live: ok > 0` is true when one query of seven succeeded. See
   // gpuRentalProvenance() for why the envelope cannot carry this claim.
