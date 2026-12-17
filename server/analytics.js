@@ -135,6 +135,10 @@ export function snapshot() {
     apiEndpoint: { ...counts.apiEndpoint },
     referrer: { ...counts.referrer },
     day: { ...counts.day },
+    // Published rather than kept quiet: forwarding to the third-party counter is
+    // capped, so a burst is undercounted there, and the size of that gap is itself a
+    // number this project should have to show.
+    forwarded: forwardStatus(),
     durability: 'In-memory. Render free tier has an ephemeral filesystem and sleeps the service, so totals are emitted to the log every 15 minutes and survive there rather than here.'
   }
 }
@@ -172,6 +176,21 @@ export function startAnalyticsLog(intervalMs = 15 * 60 * 1000) {
 // The cost is that these hits count as pageviews without unique-visitor resolution,
 // which is the right trade for a project that argues about provenance.
 //
+// NEITHER IS THE PATH OR THE REFERRER THE CALLER SENT. Both used to go out verbatim,
+// which made the promise at the top of this file true of what is stored here and false
+// of what is published to a third party:
+//
+//   - `p` was req.path, so any fabricated path — a scanner probe, a typo, a string of
+//     markup — landed in the dashboard whose counts /stats presents as this project's
+//     own traffic evidence. Commit 8db3be0 bounded the in-memory map to KNOWN_ENDPOINTS
+//     and left this path alone, so the unbounded key space moved to the third party
+//     rather than closing. It goes out bounded by OUR routes now, the same way.
+//   - `r` was the full referrer URL. On /api/* that referrer is this app's own page,
+//     and this app's query string IS the visitor's workload — model, request volume,
+//     token mix. Forwarding it published exactly the thing the counter above reduces
+//     to one bit on purpose. It is no longer sent at all; the same bit is still kept
+//     locally in counts.referrer, where it was always enough.
+//
 // Fire-and-forget: never awaited, never blocks a response, and a failure is silent
 // because analytics must not be able to take down the thing it is measuring.
 const GC = process.env.GOATCOUNTER_URL || 'https://brettleehari.goatcounter.com/count'
@@ -182,19 +201,67 @@ const GC_TITLE = {
   figure: 'Figure', api: 'API'
 }
 
+// The path forwarded for each surface, chosen by us rather than read off the request.
+// /figures/* is bucketed because the filename is whatever was hotlinked: per-figure
+// detail is a real loss, and it is the price of a key space a stranger cannot grow.
+const GC_PATH = {
+  paper: '/paper.md', canvas: '/canvas.md', skill: '/SKILL.md', figure: '/figures/'
+}
+
+// ONE INBOUND REQUEST MUST NOT BUY ONE OUTBOUND REQUEST.
+//
+// analytics is mounted ahead of every rate limiter, deliberately — a request that is
+// refused is still a request, and a counter blind to refusals cannot show a scrape.
+// But that ordering also meant each inbound request forwarded regardless of how hard
+// the inbound side was throttled: 300 requests to a path that 404s produced 240 of
+// those 404s, 60 rate-limited responses, and 300 outbound calls. That is a request
+// amplifier with this project's own egress behind it, and no limiter was in a
+// position to stop it. A ceiling here is independent of mount order and of all of them.
+//
+// ASSUMED, NOT MEASURED. 300/min is roughly two orders of magnitude above anything
+// this project's traffic has produced and well under what would look like an attack
+// from the receiving end. It is not derived from a GoatCounter limit, because none is
+// published. GOATCOUNTER_MAX_PER_MINUTE overrides it — for anyone self-hosting with a
+// different counter, and for the test that has to prove the ceiling engages at all.
+// Forwarding stops at the ceiling rather than queueing, so the dashboard undercounts
+// a burst; `dropped` below says by how much, because an undercount nobody can see is
+// worse than one that is labelled.
+const GC_MAX_PER_MINUTE = Math.max(1, Number(process.env.GOATCOUNTER_MAX_PER_MINUTE) || 300)
+const GC_WINDOW_MS = 60 * 1000
+let gcWindowStart = 0
+let gcSent = 0
+let gcDropped = 0
+
+function withinForwardBudget() {
+  const now = Date.now()
+  if (now - gcWindowStart >= GC_WINDOW_MS) {
+    gcWindowStart = now
+    gcSent = 0
+  }
+  if (gcSent >= GC_MAX_PER_MINUTE) {
+    gcDropped++
+    return false
+  }
+  gcSent++
+  return true
+}
+
+export function forwardStatus() {
+  return { ceilingPerMinute: GC_MAX_PER_MINUTE, dropped: gcDropped }
+}
+
 export function forwardToGoatCounter(req, surface) {
   // 'app' is already counted by the browser script; forwarding it would double-count.
   if (!GC_ENABLED || surface === 'app') return
+  if (!withinForwardBudget()) return
   try {
     const u = new URL(GC)
-    u.searchParams.set('p', req.path)
+    u.searchParams.set('p', surface === 'api' ? knownEndpoint(req.path) : GC_PATH[surface])
     u.searchParams.set('t', GC_TITLE[surface] || surface)
-    const ref = req.get('referer')
-    if (ref) u.searchParams.set('r', ref)
     fetch(u, {
       method: 'GET',
       headers: { 'User-Agent': req.get('user-agent') || 'plimsoll-server' }
-      // No X-Forwarded-For on purpose — see above.
+      // No X-Forwarded-For and no referrer on purpose — see above.
     }).catch(() => {})
   } catch { /* never let counting break serving */ }
 }

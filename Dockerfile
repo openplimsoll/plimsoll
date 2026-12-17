@@ -45,10 +45,24 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 
 # The server, the built frontend, and the committed data it serves.
+#
+# EVERY DIRECTORY THE SERVER RESOLVES AT RUNTIME BELONGS HERE. data/ and schema/ were
+# both missing, and neither failed the build: the suite runs in the build stage, where
+# the whole repository is present, so an image that cannot serve its own measurements
+# still passed every test it ran. /api/benchmarks returned 500 with the container's
+# absolute path in the body, and /schema/measurement.schema.json — the $id the
+# measurement files cite — was simply absent. The two runs this project spent $7.86 to
+# obtain were unreachable in the published image.
+#
+# test/request-hardening.test.js reads this list back out of this file and checks it
+# against the paths server/*.js actually resolves, so the next directory added to the
+# server fails the suite here rather than in a deployment.
 COPY --from=build /app/dist ./dist
 COPY server ./server
 COPY client/src ./client/src
 COPY docs ./docs
+COPY data ./data
+COPY schema ./schema
 COPY SKILL.md ./SKILL.md
 
 # Run unprivileged; the image writes nothing at runtime.

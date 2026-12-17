@@ -1,9 +1,8 @@
 import express from 'express'
-import { ipKeyGenerator, rateLimit } from 'express-rate-limit'
+import { rateLimit } from 'express-rate-limit'
 import { fileURLToPath } from 'node:url'
 import { existsSync } from 'node:fs'
 import { readFile, readdir } from 'node:fs/promises'
-import { isIP } from 'node:net'
 import { dirname, join, resolve, sep } from 'node:path'
 import { getPrices, loadSnapshot } from './prices.js'
 import { pricedModels } from '../client/src/hwdata.js'
@@ -23,7 +22,37 @@ import {
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const app = express()
 const PORT = process.env.PORT || 3001
-const benchmarkDir = resolve(__dirname, '..', 'data', 'benchmarks')
+// BENCHMARK_DIR exists for the same reason DIST_DIR does, further down: the
+// missing-directory branch has to be testable without removing the real data/.
+const benchmarkDir = process.env.BENCHMARK_DIR
+  ? resolve(process.cwd(), process.env.BENCHMARK_DIR)
+  : resolve(__dirname, '..', 'data', 'benchmarks')
+
+// WHICH HOP WE TRUST, AND WHY EXACTLY ONE.
+//
+// Every per-IP control in this process — the /api ceiling below, documentLimiter,
+// dynamicOgRateLimit, subscribe's own — is worth exactly as much as the address it
+// keys on. Without this setting Express reports the proxy for `req.ip`, so each
+// control reached past it into `x-forwarded-for` by hand. That header is written by
+// the caller, so rotating it removed every one of those ceilings: the /api limit
+// published as this project's security posture never engaged at all.
+//
+// `1`, never `true`. Render terminates TLS and APPENDS the connecting address to
+// x-forwarded-for, so the rightmost entry is the one Render wrote and the only one a
+// client cannot choose. `trust proxy: 1` means precisely "take the rightmost entry".
+// `true` would take the leftmost — whatever the caller put there first — which is the
+// same bug wearing a reassuring name, and express-rate-limit rejects it for that reason.
+//
+// Set TRUST_PROXY to the number of proxies actually in front of this process, not to
+// whatever makes a log look right. 0 is correct when it is exposed directly (`docker
+// run -p 3001:3001` with nothing ahead of it): there is then no forwarded address
+// worth believing, and the socket address is the only honest key. The default is 1
+// because the published deployment has exactly one proxy.
+const TRUST_PROXY = Number(process.env.TRUST_PROXY ?? 1)
+if (!Number.isInteger(TRUST_PROXY) || TRUST_PROXY < 0) {
+  throw new Error(`TRUST_PROXY must be a non-negative integer; got '${process.env.TRUST_PROXY}'`)
+}
+app.set('trust proxy', TRUST_PROXY)
 
 // A deployment that exists only to forward traffic off an old hostname.
 //
@@ -72,30 +101,31 @@ app.use(express.json({ limit: '4kb' }))
 // Generous on purpose. A person clicking around sends a handful of requests per
 // minute; a crawler indexing every model sends a few hundred. This stops neither.
 // It stops an unattended loop, which is the only case that has ever caused harm
-// here. Same in-memory approach as subscribe.js, and the same caveat: it is
-// per-instance and resets when Render puts the dyno to sleep, which is often.
+// here. Per-instance, and it resets when Render puts the dyno to sleep, which is often.
+//
+// This was a hand-rolled map keyed on a caller-supplied header, which is two faults
+// in one line. The key is fixed by `trust proxy` above; the map is replaced by the
+// same limiter the document and preview routes already use, because its own eviction
+// rule was `if (apiHits.size > 5000) apiHits.clear()` — so enough distinct keys wiped
+// every honest caller's counter along with the attacker's. A windowed store expires
+// entries instead of discarding all of them, and a limiter static analysis can see is
+// easier to trust than one hidden inside a handler (see documentLimiter below).
 const API_WINDOW_MS = 60 * 1000
 const API_MAX_PER_WINDOW = 240
-const apiHits = new Map()
-
-function apiRateLimited(ip) {
-  const now = Date.now()
-  const hits = (apiHits.get(ip) || []).filter((t) => now - t < API_WINDOW_MS)
-  hits.push(now)
-  apiHits.set(ip, hits)
-  if (apiHits.size > 5000) apiHits.clear()
-  return hits.length > API_MAX_PER_WINDOW
-}
 
 app.use('/api', (req, res, next) => {
   res.set('Access-Control-Allow-Origin', '*')
   res.set('Access-Control-Allow-Methods', 'GET, OPTIONS')
   if (req.method === 'OPTIONS') return res.sendStatus(204)
+  next()
+})
 
-  // Behind Render's proxy, req.ip is the proxy without trust proxy set, so prefer
-  // the forwarded header and fall back rather than limiting every caller as one.
-  const ip = (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.ip || 'unknown'
-  if (apiRateLimited(ip)) {
+app.use('/api', rateLimit({
+  windowMs: API_WINDOW_MS,
+  limit: API_MAX_PER_WINDOW,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  handler: (_req, res) => {
     res.set('Retry-After', '60')
     return res.status(429).json({
       error: 'Too many requests. This is a free-tier research tool; the limit is ' +
@@ -103,8 +133,7 @@ app.use('/api', (req, res, next) => {
       hint: 'Everything here is also a committed file — clone the repo and read it directly: https://github.com/openplimsoll/plimsoll'
     })
   }
-  next()
-})
+}))
 
 const withFeed = (handler) => async (req, res) => {
   try {
@@ -164,6 +193,25 @@ const benchmarkRateLimit = rateLimit({
   standardHeaders: 'draft-7',
   legacyHeaders: false
 })
+// A filesystem error message carries an absolute server path, so `err.message` must
+// not be the body here. The cause is logged where an operator can read it and the
+// caller is told what is wrong without being told where this process lives.
+//
+// A missing data/ is its own answer, not a generic failure. The image once shipped
+// without it and every benchmark route 500'd with the path in the body — the same
+// shape as the missing-dist outage further down, and it gets the same treatment: a
+// 503 that names the cause, so a broken deployment does not read as a broken request.
+const benchmarkFailure = (res, err, what) => {
+  console.error(`[benchmarks] ${what}: ${err.message}`)
+  if (err.code === 'ENOENT') {
+    return res.status(503).type('json').json({
+      error: 'Measurement data is not available on this deployment: data/benchmarks is missing.',
+      hint: 'The two committed runs are in the repository: https://github.com/openplimsoll/plimsoll/tree/main/data/benchmarks'
+    })
+  }
+  return res.status(500).json({ error: 'Could not read the measurement data.' })
+}
+
 app.get('/api/benchmarks', benchmarkRateLimit, async (_req, res) => {
   try {
     const files = (await readdir(benchmarkDir))
@@ -182,7 +230,7 @@ app.get('/api/benchmarks', benchmarkRateLimit, async (_req, res) => {
     res.set('Cache-Control', 'public, max-age=300')
     res.json({ runs })
   } catch (err) {
-    res.status(500).json({ error: err.message })
+    return benchmarkFailure(res, err, 'listing runs failed')
   }
 })
 
@@ -199,6 +247,12 @@ app.get('/api/benchmarks/:filename', benchmarkRateLimit, async (req, res) => {
     return res.status(400).json({ error: 'Invalid benchmark path' })
   }
 
+  // A deployment with no data/ answered 404 here for runs that are committed, which
+  // reads as "that measurement does not exist" rather than "this image is incomplete".
+  if (!existsSync(benchmarkDir)) {
+    return benchmarkFailure(res, { code: 'ENOENT', message: 'benchmark directory missing' }, 'directory missing')
+  }
+
   try {
     const content = await readFile(filePath, 'utf8')
     res.set('Cache-Control', 'public, max-age=3600')
@@ -207,7 +261,7 @@ app.get('/api/benchmarks/:filename', benchmarkRateLimit, async (req, res) => {
     if (err.code === 'ENOENT') {
       return res.status(404).json({ error: 'Benchmark not found' })
     }
-    res.status(500).json({ error: err.message })
+    return benchmarkFailure(res, err, `reading ${filename} failed`)
   }
 })
 app.get('/api/openrouter', async (_req, res) => {
@@ -251,10 +305,10 @@ const documentLimiter = rateLimit({
   limit: 60,
   standardHeaders: 'draft-7',
   legacyHeaders: false,
-  keyGenerator: (req) => {
-    const fwd = req.headers['x-forwarded-for']?.split(',')[0]?.trim()
-    return ipKeyGenerator(fwd && isIP(fwd) ? fwd : req.ip)
-  },
+  // No keyGenerator. The default one keys on req.ip, which `trust proxy` above now
+  // resolves to the hop we actually trust; reading the header here instead took the
+  // leftmost entry, which the caller writes, so rotating it served 150 PDFs where 60
+  // was the ceiling.
   handler: (_req, res) => {
     res.set('Retry-After', '60')
     return res.status(429).type('text').send(
@@ -361,10 +415,8 @@ const dynamicOgRateLimit = rateLimit({
   limit: 60,
   standardHeaders: 'draft-7',
   legacyHeaders: false,
-  keyGenerator: (req) => {
-    const forwardedIp = req.headers['x-forwarded-for']?.split(',')[0]?.trim()
-    return ipKeyGenerator(forwardedIp && isIP(forwardedIp) ? forwardedIp : req.ip)
-  },
+  // Default keyGenerator, for the reason given on documentLimiter. This one guards a
+  // Resvg render per miss, so a bypassable key here is the most expensive of the three.
   skip: (req) =>
     req.method !== 'GET' ||
     (req.path !== '/' && req.path !== '/og.png') ||

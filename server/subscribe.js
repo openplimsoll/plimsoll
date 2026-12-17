@@ -28,6 +28,10 @@ const looksLikeEmail = (s) =>
 
 // Crude per-process limiter. Enough to blunt a bored script; not a security control,
 // and it resets when the instance sleeps. Render's free tier does that often.
+//
+// It keys on req.ip, which only means anything because server/index.js sets
+// `trust proxy` — this used to read x-forwarded-for directly, so the key was the
+// caller's to choose and the limiter was weaker still than the paragraph above admits.
 const recent = new Map()
 const WINDOW_MS = 60 * 60 * 1000
 const MAX_PER_WINDOW = 5
@@ -42,7 +46,14 @@ function rateLimited(ip) {
 }
 
 export async function subscribe(req, res) {
-  const email = (req.body?.email || '').trim().toLowerCase()
+  // `req.body.email` is whatever JSON.parse returned, so it can be a number, an array,
+  // an object or null — and `.trim()` on any of those threw straight into Express's
+  // default error handler, answering a JSON API with an HTML 500 page. The request
+  // deserved the 400 directly below; it got a server error and a page no client could
+  // parse. Narrowing to a string here means an unusable value takes the same path as
+  // an unusable address, which is what it is.
+  const submitted = req.body?.email
+  const email = typeof submitted === 'string' ? submitted.trim().toLowerCase() : ''
 
   if (!looksLikeEmail(email)) {
     return res.status(400).json({
@@ -51,7 +62,7 @@ export async function subscribe(req, res) {
     })
   }
 
-  const ip = req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.ip || 'unknown'
+  const ip = req.ip || 'unknown'
   if (rateLimited(ip)) {
     return res.status(429).json({
       ok: false,
