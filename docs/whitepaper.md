@@ -64,13 +64,19 @@ the work:
 | Batch / offline | 2 | **1.7×** |
 | Interactive chat | 3 | **2.0×** |
 | Coding assistant | 5 | **3.0×** |
-| Reasoning / long generation | 20 | **6.0×** |
+| Reasoning / long generation | 12 | **3.9×** |
 
 *Same model, same hardware, same 500 million tokens a day.*
 
-**Workload shape moves the answer by three and a half times — more than choosing a
+*Correction: the reasoning row and the spread below have both fallen since an earlier
+version. The model charged every replica the whole fleet's concurrent requests, so a
+two-replica fleet provisioned its KV cache twice over and bought ten GPUs it did not
+need. The figures above are the corrected ones; the withdrawn ones, and the arithmetic
+that withdrew them, are recorded in §5.1 of the full paper.*
+
+**Workload shape moves the answer by more than two-fold — more than choosing a
 different model does.** That is the calorie problem with a number on it: the same
-count of tokens, bought at the same price per million, costing three and a half times
+count of tokens, bought at the same price per million, costing more than twice
 as much to actually serve. A reasoning product and a batch pipeline on identical
 infrastructure are not the same decision, and "should we self-host?" has no answer
 that survives the removal of "for what workload."
