@@ -317,7 +317,7 @@ Four properties follow, and they compose.
 
 **The consequence, measured.** Taking Llama 3.3 70B at fp8 and 200,000 requests a day, and changing only the resident context so the operating point sits at different places within the same step:
 
-| Input, +10% | Elasticity mid-step (11% consumed) | Elasticity near the edge (96% consumed) |
+| Input, +10% | Elasticity mid-step (4% consumed) | Elasticity near the edge (84% consumed) |
 |---|---|---|
 | Resident context | **0.00** | **1.76** |
 | Peakiness | **0.00** | **1.76** |
@@ -339,7 +339,11 @@ Two readings deserve attention.
 
 The prompt-length row is the exception that confirms the mechanism: it is −0.81 in both columns, because longer prompts raise billable tokens faster than they raise decode-equivalent work, and that effect is smooth and does not touch either ceiling.
 
-**What this is useful for.** At any operating point a team is either mid-step, where context and concurrency are free and should be spent, or near an edge, where a small change in workload shape buys a large change in fleet. The distinction is computable in advance rather than discoverable in a bill, and the calculator reports it: at the configuration above, the next GPU per replica arrives at **4,590 tokens of resident context** or **178 concurrent requests**, whichever comes first.
+**What this is useful for.** At any operating point a team is either mid-step, where context and concurrency are free and should be spent, or near an edge, where a small change in workload shape buys a large change in fleet. The distinction is computable in advance rather than discoverable in a bill, and the calculator reports it: at the configuration above, the next GPU per replica arrives at **4,912 tokens of resident context** or **191 concurrent requests**, whichever comes first.
+
+*A correction to the four figures in this subsection.* Earlier versions reported the boundary at 4,590 tokens or 178 concurrent requests, and the two step positions as 11% and 96% consumed. The routine that locates the boundary was solving `total = (fixed + KV) · (1 + fragmentation)`, which is not the equation §6 builds: fragmentation is charged to weights, workspace and collective buffers and **not** to the paged KV cache, so the replica is `total = fixed · (1 + fragmentation) + KV`. Inverting the wrong one charged fragmentation to the very KV it was solving for, understating the KV budget by 7% of its own answer — 10.2 GB on this three-card replica — and placing every cliff earlier than the model it was inverting would have put it. The elasticities themselves are unaffected: they are measured by perturbing the cost model, which was never wrong. What moves is where in the step those two operating points stand, and how far the edge is.
+
+The same routine also sized its replica from the whole fleet's `N` rather than `⌈N/ρ⌉`, the error §5.1 records, and now takes the per-replica share from the cost model instead of deriving its own. That correction moves nothing in this subsection, because the configuration above is a single replica and the two quantities are then the same number; it moves the cliff view for any fleet larger than one, where the boundary was being reported ρ times too close.
 
 ---
 
@@ -840,7 +844,7 @@ Each carries the same grade the data does. **Computed** means the tool calculate
 | **Correlation tax** | **computed** | Capacity bought and idled per unit consumed, measured against *realised fleet utilisation*: `(1 / fleetUtil) − 1`. An earlier definition used duty cycle alone, which is an input rather than a result and which disagreed in direction with the model's own utilisation figure; it was corrected. Splits into a **temporal** component, `(1/duty) − 1`, and a **granular** one from integer GPU counts. Batch work has zero temporal tax and a 2.7× measured tax. |
 | **Tenancy dividend** | *withdrawn* | An algebraic restatement of correlation tax, not an independent quantity. Two names for one number halves the adoption chance of both, and the appendix's own standard — that a term should be independently checkable — is not met by a rearrangement. |
 | **Fit cliff** | **computed** | The point at which a replica gains a GPU, because KV cache crosses a device boundary. Expressed in the units a team can move: tokens of resident context, or concurrent requests. |
-| **Step headroom** | **computed** | How much of the current fleet step remains before the next fit cliff. At 58% consumed, context is free; at 96%, the next token costs a card. The single most useful number a platform team does not currently have. |
+| **Step headroom** | **computed** | How much of the current fleet step remains before the next fit cliff. At 4% consumed, context is free; at 84%, the next token costs a card — §5.2's two operating points. The single most useful number a platform team does not currently have. |
 | **Acquirability class** | defined | Which of four kinds a layer belongs to — *artifact* (arrives free), *engineering* (can be hired or bought), *operational* (must be run continuously), *structural* (a property of your tenant mix, not your competence). Only the structural class cannot be closed with budget. |
 | **Demo debt** | descriptive | The nine layers a demonstration leaves unpaid. A laptop demo exercises layer 1 and measures latency for one user; the bill is set by layers 3, 4, 7 and 9 at concurrency. The debt is invisible at the moment the decision is taken. |
 | **Time to adopt** | defined | Days from a model shipping publicly to it serving production traffic. The refresh cycle's headline number and the closest analogue to DORA's lead time. One of the four keys in §12.4. |
