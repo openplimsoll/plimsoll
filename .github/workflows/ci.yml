@@ -215,8 +215,22 @@ jobs:
         run: |
           set -o pipefail
           npm run test:browser 2>&1 | tee /tmp/browser.log
+          # Assert what RAN, not the absence of a complaint. page-renders.test.js
+          # skips at the DESCRIBE level, and node:test reports a describe-level skip
+          # as `tests 0 / skipped 0`, exit 0 — so the old `skipped [1-9]` grep matched
+          # nothing and this job went green on zero assertions. That is the false
+          # green the Chrome step above exists to stop, in the one check that actually
+          # executes the frontend. `awk` rather than `grep -E '^. pass'` because the
+          # summary line begins with a multi-byte `ℹ` whose match depends on the
+          # runner's locale.
+          PASSED=$(awk '$(NF-1) == "pass" { n = $NF } END { print n + 0 }' /tmp/browser.log)
+          if [ "$PASSED" -lt 1 ]; then
+            echo "::error::The browser suite executed $PASSED tests. A browser suite that did not run is not a passing one."
+            exit 1
+          fi
+          echo "The browser suite executed $PASSED tests."
           if grep -qE '^. skipped [1-9]' /tmp/browser.log; then
-            echo "::error::The browser suite skipped. A skipped browser test is not a passing one."
+            echo "::error::The browser suite skipped a test. A skipped browser test is not a passing one."
             exit 1
           fi
 
