@@ -260,13 +260,97 @@ describe('the fit cliff is the inverse of the fit', () => {
   })
 
   test('the step gauge agrees with the boundaries it sits between', () => {
+    // Asserting stepUsed ∈ [0,1] and headroomGB >= 0 would assert NOTHING: both are
+    // clamped on the way out, so they hold however wrong the arithmetic behind them
+    // is. What can fail is whether the clamps ever had anything to clamp — whether
+    // the KV this replica holds really lies between the allowance of one card fewer
+    // and the allowance of the cards the gauge says it has, and whether the two
+    // published figures are that position rather than a saturated edge.
+    //
+    // Both edges are reconstructed from the gauge's OWN output, since
+    // total = fixed·(1 + frag) + kv makes the fixed term fit.totalGB − fit.kvGB.
+    let multiCard = 0
     sweep((m, g, prec, s, id) => {
       const fit = fitBoundaries(m, g, prec, s)
-      assert.ok(fit.stepUsed >= 0 && fit.stepUsed <= 1, `${id}: stepUsed outside [0,1]`)
-      assert.ok(fit.headroomGB >= 0, `${id}: negative headroom`)
+      const fixedWithFrag = fit.totalGB - fit.kvGB
+      const lo = (fit.gpusPerReplica - 1) * g.vram - fixedWithFrag
+      const hi = fit.gpusPerReplica * g.vram - fixedWithFrag
+      const tol = 1e-9 * Math.max(1, hi)
+
+      assert.ok(fit.kvGB <= hi + tol,
+        `${id}: ${fit.kvGB.toFixed(3)}GB of KV does not fit the ${fit.gpusPerReplica} cards the gauge reports`)
+      if (fit.gpusPerReplica > 1) {
+        multiCard++
+        assert.ok(fit.kvGB > lo,
+          `${id}: one card fewer would have held this replica — the gauge is on a step it is not in`)
+      }
+      // Unclamped, both of them: if either clamp fires the gauge is reporting a
+      // position it did not compute.
+      assert.ok(Math.abs(fit.headroomGB - (hi - fit.kvGB)) <= tol,
+        `${id}: headroom ${fit.headroomGB.toFixed(3)}GB is not the ${(hi - fit.kvGB).toFixed(3)}GB left on this step`)
+      assert.ok(Math.abs(fit.stepUsed - (fit.kvGB - lo) / (hi - lo)) <= 1e-9,
+        `${id}: stepUsed ${fit.stepUsed.toFixed(6)} is not where the replica sits between its edges`)
+
       assert.ok(fit.nextCtxAt >= s.ctxTokens, `${id}: the context cliff is behind us`)
       assert.ok(fit.nextConcAt >= s.concurrency, `${id}: the concurrency cliff is behind us`)
     })
+    // The lower-edge assertion is vacuous on a single-card replica, where the
+    // allowance of "one card fewer" is negative. Say out loud that it was tested.
+    assert.ok(multiCard > 0, 'the sweep must include replicas that span more than one card')
+  })
+
+  test('the gauge sizes the replica the fleet routes to, not the whole fleet', () => {
+    // Concurrency is a property of the FLEET: a request is in flight on exactly one
+    // replica, so its cache is held once. fitBoundaries sized its replica from the
+    // whole fleet's N, which prices a replica nobody builds and puts the gauge on a
+    // step the cost model never enters. It must size from the share gpusForDemand
+    // provisions for — and be handed that share rather than re-derive it.
+    const shapes = WORKLOAD_SHAPES.filter((s) => ['reasoning', 'chat', 'agentic'].includes(s.id))
+    let multiReplica = 0
+    for (const m of catalogue) {
+      for (const g of gpus) {
+        // .id, not the object: every function below resolves a precision by id and
+        // falls back to PRECISIONS[0] for anything else, so passing the record would
+        // sweep one precision while claiming to sweep the served one.
+        const prec = servingPrecisionFor(m).id
+        for (const shape of shapes) {
+          const wl = deriveWorkload({
+            dailyRequests: 500e6 / (shape.avgIn + shape.avgOut),
+            avgTokensIn: shape.avgIn, avgTokensOut: shape.avgOut, peakiness: shape.peakiness
+          })
+          const concurrency = deriveConcurrency({
+            peakTokPerMin: wl.peakTokPerMin, avgTokensIn: shape.avgIn, avgTokensOut: shape.avgOut
+          })
+          const work = decodeEquivalentTokens({
+            inTokens: 1 - wl.outputShare, outTokens: wl.outputShare, prefixReuse: shape.prefixReuse
+          })
+          const serving = { ctxTokens: shape.ctxTokens, concurrency }
+          const fleet = gpusForDemand(m, g, prec, wl.peakTokPerMin * work, serving)
+          if (fleet.replicas > 1) multiReplica++
+          const where = `${m.id}/${g.id}/${prec}/${shape.id}`
+
+          const fit = fitBoundaries(m, g, prec, {
+            ...serving, replicas: fleet.replicas, concurrencyPerReplica: fleet.concurrencyPerReplica
+          })
+          assert.equal(fit.gpusPerReplica, fleet.gpusPerReplica,
+            `${where}: the cliff gauge labels ${fit.gpusPerReplica} GPUs per replica where the ` +
+            `cost model provisions ${fleet.gpusPerReplica}`)
+          assert.equal(fit.concurrencyPerReplica, fleet.concurrencyPerReplica,
+            `${where}: the gauge sized for a share the fleet does not route`)
+
+          // Told only the replica count, it must reach the same share: the fallback
+          // is what any caller that has not got the fleet object will take.
+          const fallback = fitBoundaries(m, g, prec, { ...serving, replicas: fleet.replicas })
+          assert.equal(fallback.gpusPerReplica, fleet.gpusPerReplica,
+            `${where}: the fallback share disagrees with the one the fleet uses`)
+
+          // The concurrency cliff is reported fleet-wide, the unit that went in.
+          assert.ok(fit.nextConcAt >= concurrency,
+            `${where}: the concurrency cliff is behind the fleet's own concurrency`)
+        }
+      }
+    }
+    assert.ok(multiReplica > 0, 'the sweep must include fleets of more than one replica')
   })
 })
 
