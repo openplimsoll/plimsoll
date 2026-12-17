@@ -40,6 +40,13 @@ export default function Cliff({ model, gpu, precision, baseOpts }) {
   }, [model, gpu, precision, baseOpts, avgIn, avgOut, ctxTokens, dailyRequests, peakiness, prefixReuse])
 
   if (!a) return null
+  // Nothing throws at zero volume, which is why the catch above does not help.
+  // $/1M is Infinity there by design, so every elasticity is log(Inf/Inf) = NaN,
+  // and NaN fails every comparison silently — the table rendered 'NaN' beside
+  // '$Infinity → $Infinity' and even the 'zero' row styling stopped applying.
+  // There is no operating point to stand on when no tokens are served, so say
+  // that rather than filling the table with the shape of an answer.
+  const defined = isFinite(a.at.cost)
   const pct = Math.round(a.fit.stepUsed * 100)
   const tight = a.fit.stepUsed > 0.85
   const rows = a.rows.filter((r) => r.id !== 'prefixReuse')
@@ -67,92 +74,103 @@ export default function Cliff({ model, gpu, precision, baseOpts }) {
         </label>
       </div>
 
-      <div className={'cliff-gauge' + (tight ? ' tight' : '')}>
-        <div className="cliff-gauge-head">
-          <span>Current step — {a.fit.gpusPerReplica}× {gpu.name} per replica</span>
-          <b>{pct}% consumed</b>
+      {!defined ? (
+        <p className="cliff-foot">
+          This workload serves no billable tokens, so $/1M is undefined and every
+          elasticity below it would be <code>log(∞/∞)</code> — not a reading, just a
+          shape. There is no step to be part-way through and no boundary to be near
+          until volume, prompt or generation is above zero.
+        </p>
+      ) : (
+        <>
+        <div className={'cliff-gauge' + (tight ? ' tight' : '')}>
+          <div className="cliff-gauge-head">
+            <span>Current step — {a.fit.gpusPerReplica}× {gpu.name} per replica</span>
+            <b>{pct}% consumed</b>
+          </div>
+          <div className="cliff-bar"><div className="cliff-fill" style={{ width: `${Math.min(100, pct)}%` }} /></div>
+          <div className="cliff-gauge-foot">
+            {tight
+              ? <>You are at the edge. A small increase in context or concurrency buys another
+                 GPU per replica — a <b>{a.fit.stepCostMultiple.toFixed(2)}×</b> step in fleet cost.</>
+              : <>You are mid-step. Context and concurrency are currently <b>free</b> —
+                 spending them changes nothing until the boundary.</>}
+          </div>
         </div>
-        <div className="cliff-bar"><div className="cliff-fill" style={{ width: `${Math.min(100, pct)}%` }} /></div>
-        <div className="cliff-gauge-foot">
-          {tight
-            ? <>You are at the edge. A small increase in context or concurrency buys another
-               GPU per replica — a <b>{a.fit.stepCostMultiple.toFixed(2)}×</b> step in fleet cost.</>
-            : <>You are mid-step. Context and concurrency are currently <b>free</b> —
-               spending them changes nothing until the boundary.</>}
-        </div>
-      </div>
 
-      <div className="cliff-next">
-        <div>
-          <span className="cliff-k">Correlation tax</span>
-          <b className={correlationTax(a.at.e?.fleetUtil) > 1 ? 'warn' : ''}>
-            {correlationTax(a.at.e?.fleetUtil).toFixed(2)}×
-          </b>
-          <span className="cliff-u">
-            bought and idled per unit consumed, at {Math.round((a.at.e?.fleetUtil || 0) * 100)}% realised
-            fleet utilisation · of which {temporalTax(a.workload.dutyPct).toFixed(2)}× is duty cycle and
-            the rest is integer-GPU slack
-          </span>
+        <div className="cliff-next">
+          <div>
+            <span className="cliff-k">Correlation tax</span>
+            <b className={correlationTax(a.at.e?.fleetUtil) > 1 ? 'warn' : ''}>
+              {correlationTax(a.at.e?.fleetUtil).toFixed(2)}×
+            </b>
+            <span className="cliff-u">
+              bought and idled per unit consumed, at {Math.round((a.at.e?.fleetUtil || 0) * 100)}% realised
+              fleet utilisation · of which {temporalTax(a.workload.dutyPct).toFixed(2)}× is duty cycle and
+              the rest is integer-GPU slack
+            </span>
+          </div>
+          <div>
+            <span className="cliff-k">Next GPU at</span>
+            <b>{Math.round(a.fit.nextCtxAt).toLocaleString()}</b>
+            <span className="cliff-u">tokens of context (+{Math.round(a.fit.ctxToNextGpu).toLocaleString()})</span>
+          </div>
+          <div>
+            <span className="cliff-k">or at</span>
+            <b>{Math.round(a.fit.nextConcAt).toLocaleString()}</b>
+            <span className="cliff-u">concurrent requests (+{Math.round(a.fit.concToNextGpu).toLocaleString()})</span>
+          </div>
+          <div>
+            <span className="cliff-k">Binding constraint</span>
+            <b className={a.bound === 'memory' ? 'warn' : ''}>{a.bound}</b>
+            <span className="cliff-u">{a.bound === 'memory' ? 'KV, not throughput' : 'throughput, not KV'}</span>
+          </div>
+          <div>
+            <span className="cliff-k">Concurrency</span>
+            <b>{a.concurrency}</b>
+            <span className="cliff-u">derived, {compact(a.workload.peakTokPerMin)} tok/min peak</span>
+          </div>
         </div>
-        <div>
-          <span className="cliff-k">Next GPU at</span>
-          <b>{Math.round(a.fit.nextCtxAt).toLocaleString()}</b>
-          <span className="cliff-u">tokens of context (+{Math.round(a.fit.ctxToNextGpu).toLocaleString()})</span>
-        </div>
-        <div>
-          <span className="cliff-k">or at</span>
-          <b>{Math.round(a.fit.nextConcAt).toLocaleString()}</b>
-          <span className="cliff-u">concurrent requests (+{Math.round(a.fit.concToNextGpu).toLocaleString()})</span>
-        </div>
-        <div>
-          <span className="cliff-k">Binding constraint</span>
-          <b className={a.bound === 'memory' ? 'warn' : ''}>{a.bound}</b>
-          <span className="cliff-u">{a.bound === 'memory' ? 'KV, not throughput' : 'throughput, not KV'}</span>
-        </div>
-        <div>
-          <span className="cliff-k">Concurrency</span>
-          <b>{a.concurrency}</b>
-          <span className="cliff-u">derived, {compact(a.workload.peakTokPerMin)} tok/min peak</span>
-        </div>
-      </div>
 
-      <table className="cliff-table">
-        <thead>
-          <tr><th>Input, +10%</th><th>Elasticity</th><th>$/1M</th><th>Fleet</th></tr>
-        </thead>
-        <tbody>
-          {rows.map((r) => (
-            <tr key={r.id} className={r.crossesStep ? 'step' : ''}>
-              <td>{r.label}</td>
-              <td className={Math.abs(r.elasticity) < 0.01 ? 'zero' : r.elasticity > 1 ? 'hot' : ''}>
-                {r.elasticity.toFixed(2)}
-              </td>
-              <td>${r.costAt.toFixed(3)} → ${r.costUp.toFixed(3)}</td>
-              <td>{r.crossesStep ? <b>{r.gpusAt} → {r.gpusUp}</b> : r.gpusAt}</td>
-            </tr>
-          ))}
-          {reuse && (
-            <tr>
-              <td>Prefix reuse, +10pp</td>
-              <td className={Math.abs(reuse.elasticity) < 0.001 ? 'zero' : ''}>
-                {(reuse.elasticity * 100).toFixed(1)}%
-              </td>
-              <td>${reuse.costAt.toFixed(3)} → ${reuse.costUp.toFixed(3)}</td>
-              <td>{reuse.gpusAt}</td>
-            </tr>
-          )}
-        </tbody>
-      </table>
+        <table className="cliff-table">
+          <thead>
+            <tr><th>Input, +10%</th><th>Elasticity</th><th>$/1M</th><th>Fleet</th></tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.id} className={r.crossesStep ? 'step' : ''}>
+                <td>{r.label}</td>
+                <td className={Math.abs(r.elasticity) < 0.01 ? 'zero' : r.elasticity > 1 ? 'hot' : ''}>
+                  {r.elasticity.toFixed(2)}
+                </td>
+                <td>${r.costAt.toFixed(3)} → ${r.costUp.toFixed(3)}</td>
+                <td>{r.crossesStep ? <b>{r.gpusAt} → {r.gpusUp}</b> : r.gpusAt}</td>
+              </tr>
+            ))}
+            {reuse && (
+              <tr>
+                <td>Prefix reuse, +10pp</td>
+                <td className={Math.abs(reuse.elasticity) < 0.001 ? 'zero' : ''}>
+                  {(reuse.elasticity * 100).toFixed(1)}%
+                </td>
+                <td>${reuse.costAt.toFixed(3)} → ${reuse.costUp.toFixed(3)}</td>
+                <td>{reuse.gpusAt}</td>
+              </tr>
+            )}
+          </tbody>
+        </table>
 
-      <p className="cliff-foot">
-        Elasticity is <code>∂ln(cost)/∂ln(input)</code>, measured by one-sided
-        perturbation rather than derived — the analytic derivative is zero almost
-        everywhere and undefined at the steps, which is true and useless. A row marked
-        in orange crosses a boundary inside the perturbation, so its response is a jump
-        rather than a slope. Watch <b>volume</b>: mid-step its elasticity is −1, the
-        amortisation result every self-hosting case is built on, and near an edge it
-        turns positive. Growth makes you cheaper until it makes you more expensive.
-      </p>
+        <p className="cliff-foot">
+          Elasticity is <code>∂ln(cost)/∂ln(input)</code>, measured by one-sided
+          perturbation rather than derived — the analytic derivative is zero almost
+          everywhere and undefined at the steps, which is true and useless. A row marked
+          in orange crosses a boundary inside the perturbation, so its response is a jump
+          rather than a slope. Watch <b>volume</b>: mid-step its elasticity is −1, the
+          amortisation result every self-hosting case is built on, and near an edge it
+          turns positive. Growth makes you cheaper until it makes you more expensive.
+        </p>
+        </>
+      )}
     </div>
   )
 }

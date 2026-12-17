@@ -50,6 +50,11 @@ export default function Sovereign({ feed, gpuFeed, history, orInfo, embedded }) 
   )
   const premiumNow = proj[0].premium
   const premiumEnd = proj[months].premium
+  // Peak demand is a free-text number here and 0 is a legitimate entry, at which
+  // point $/1M and therefore the premium are Infinity — correct arithmetic, but
+  // '$Infinity/1M' and 'Infinity×' are not findings. Every figure derived from
+  // per-token cost is a state, not a number, until the fleet serves something.
+  const priced = isFinite(e.selfHostPer1M)
 
   return (
     <>
@@ -85,8 +90,8 @@ export default function Sovereign({ feed, gpuFeed, history, orInfo, embedded }) 
         <div className="statrow">
           <Stat label="Capex" value={money(e.capex)} sub={`${e.numGpus}× H100 (incl. ${e.numGpus - e.usableGpus} redundant)`} />
           <Stat label="Opex / month" value={money(e.selfHostMonthly)} sub="fixed, 24×7" />
-          <Stat label="$/1M tokens" value={'$' + e.selfHostPer1M.toFixed(2)} sub={`vs $${e.apiPer1M.toFixed(2)} neocloud`} />
-          <Stat label="Sovereignty premium" value={premiumNow.toFixed(1) + '×'} sub="today" hot />
+          <Stat label="$/1M tokens" value={money(e.selfHostPer1M)} sub={priced ? `vs ${money(e.apiPer1M)} neocloud` : 'no tokens served at this peak'} />
+          <Stat label="Sovereignty premium" value={isFinite(premiumNow) ? premiumNow.toFixed(1) + '×' : '—'} sub={priced ? 'today' : 'undefined until the fleet serves something'} hot />
         </div>
       </section>
 
@@ -180,13 +185,20 @@ export default function Sovereign({ feed, gpuFeed, history, orInfo, embedded }) 
         </div>
         <ProjectionChart proj={proj} months={months} />
         <p className="note warn">
-          Your sovereign cost is <b>fixed</b> at ${e.selfHostPer1M.toFixed(2)}/1M. The
-          same model on a neocloud falls from ${e.apiPer1M.toFixed(2)} toward
-          ${proj[months].neocloud.toFixed(3)}/1M over 4 years — so the premium grows
-          from <b>{premiumNow.toFixed(1)}×</b> today to <b>{premiumEnd.toFixed(0)}×</b> by
-          month {months}. Sovereignty is never justified on cost alone; it's justified
-          by data control, compliance, and guaranteed availability. The chart shows
-          exactly how much you're paying for that — and how fast it grows.
+          {priced ? (
+            <>Your sovereign cost is <b>fixed</b> at {money(e.selfHostPer1M)}/1M. The
+            same model on a neocloud falls from {money(e.apiPer1M)} toward
+            ${proj[months].neocloud.toFixed(3)}/1M over 4 years — so the premium grows
+            from <b>{premiumNow.toFixed(1)}×</b> today to <b>{premiumEnd.toFixed(0)}×</b> by
+            month {months}. Sovereignty is never justified on cost alone; it's justified
+            by data control, compliance, and guaranteed availability. The chart shows
+            exactly how much you're paying for that — and how fast it grows.</>
+          ) : (
+            <>At this peak the fleet serves no tokens, so there is no per-token cost and
+            no premium to project — only the fixed {money(e.selfHostMonthly)}/mo it costs
+            to stand the hardware up. Set a peak demand above zero to price the premium
+            and its drift.</>
+          )}
         </p>
       </section>
     </>

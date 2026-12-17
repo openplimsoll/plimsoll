@@ -57,4 +57,49 @@ describe('estimate Markdown export', () => {
     assert.match(md, /\*\*Verdict:\*\* self-host required by data residency \(rented: \$12,400\/mo\)\./)
     assert.match(md, /Break-even: never \(no volume this fleet can serve reaches it\)\./)
   })
+
+  // A zero-volume workload is a question the engine answers on purpose
+  // ("what does idle cost?"), so modelEconomics returns Infinity for $/1M and
+  // for the ratio rather than refusing. The export is the surface that travels
+  // without the caveat panel, and it used to paste '$Infinity/1M' into a thread
+  // under a verdict asserting cost parity between $7,629/mo and $0.
+  const ZERO_VOLUME_CTX = {
+    ...BASE_CTX,
+    e: {
+      selfHostMonthly: 7629,
+      selfHostPer1M: Infinity,
+      numGpus: 3,
+      apiMonthly: 0,
+      apiPer1M: 1.07,
+      breakEvenDuty: Infinity,
+      breakEvenTokensPerDay: Infinity,
+      breakEvenExceedsCapacity: true
+    },
+    mode: 'own',
+    monthlyTokens: 0,
+    dutyPct: 40,
+    peakTokPerMin: 0,
+    workload: '0 req/day'
+  }
+
+  test('never formats a non-finite figure at zero volume', () => {
+    const summary = estimateSummary(ZERO_VOLUME_CTX)
+    const md = estimateMarkdown(ZERO_VOLUME_CTX)
+
+    for (const text of [summary, md]) {
+      assert.doesNotMatch(text, /Infinity|NaN/)
+    }
+    assert.match(summary, /\$7,629\/mo · 3x H100 · —\/1M/)
+    assert.match(md, /\| Self-host \(own\) \| \$7,629 \| — \|/)
+  })
+
+  test('refuses to call a missing ratio cost parity', () => {
+    const md = estimateMarkdown(ZERO_VOLUME_CTX)
+
+    assert.doesNotMatch(md, /cost parity/)
+    assert.match(md, /\*\*Verdict:\*\* this workload serves no billable tokens/)
+    assert.match(md, /no multiple to quote/)
+    // The fixed cost still has to be stated: it is the whole answer at zero volume.
+    assert.match(md, /fixed \$7,629\/mo/)
+  })
 })
