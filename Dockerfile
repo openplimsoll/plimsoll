@@ -40,6 +40,25 @@ WORKDIR /app
 ENV NODE_ENV=production
 ENV PORT=3001
 
+# TRUST NO FORWARDED ADDRESS BY DEFAULT.
+#
+# `docker run -p 3001:3001 plimsoll` — the command in this file's header and in
+# docs/deployment.md — publishes the port with nothing in front of it, so there is no
+# proxy whose x-forwarded-for means anything. Any non-zero value here would key every
+# per-IP limit on a header the caller writes, which is issue #101 reproduced inside
+# the image that was meant to fix it.
+#
+# Pinned rather than left to the server's own default so that the image states its
+# assumption about the network it runs in. Behind a reverse proxy, override it with
+# the number of hops in front of this container and nothing else:
+#
+#   docker run -p 3001:3001 -e TRUST_PROXY=1 plimsoll
+#
+# The CI docker job attacks a running container with a rotating x-forwarded-for and
+# requires the ceiling to engage, so this value is checked against the real image
+# rather than asserted here.
+ENV TRUST_PROXY=0
+
 # Production dependencies only — the build stage keeps vite and the test runner.
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force

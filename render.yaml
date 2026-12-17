@@ -113,6 +113,24 @@ services:
     envVars:
       - key: NODE_VERSION
         value: "20"
+      # ONE hop, because Render terminates TLS and puts exactly one proxy in front of
+      # this service. server/index.js defaults to 0 — trust no forwarded address —
+      # since that is the only safe assumption for a deployment it knows nothing
+      # about, and a directly-exposed container that trusted one hop would key every
+      # per-IP limit on a header the caller writes (#101). The topology is known HERE,
+      # so it is declared HERE.
+      #
+      # Render APPENDS the connecting address, so hop 1 counted from the right is the
+      # entry Render wrote and the only one a client cannot choose. If a CDN or WAF is
+      # ever put in front of this service, this number goes up by exactly that many
+      # hops; raising it on a guess gives the caller back the key.
+      #
+      # Removing this line does not open the bypass — it closes the limiter onto the
+      # whole internet instead, since every visitor would then key as Render's proxy
+      # and share one 240/minute bucket. The startup log prints which of the two is in
+      # force; see `trust proxy:` in the deploy log.
+      - key: TRUST_PROXY
+        value: "1"
       # Deliberately absent: REDIRECT_TO. If it were ever set here the site would
       # forward to itself. server/index.js refuses to redirect to its own hostname,
       # but not setting it is the real guard.
@@ -145,5 +163,11 @@ services:
     envVars:
       - key: NODE_VERSION
         value: "20"
+      # Deliberately absent: TRUST_PROXY, which the service above sets to 1. This one
+      # is behind the same single Render proxy, but the redirect middleware runs ahead
+      # of every rate limiter, so the only request here that ever reaches one is the
+      # health check this file exempts — and 240/minute of health checks from one key
+      # is not a limit anyone meets. Nothing keyed on an address is in play, so there
+      # is nothing to get right, and a value nobody needs is a value nobody maintains.
       - key: REDIRECT_TO
         value: plimsoll.onrender.com

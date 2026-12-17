@@ -67,6 +67,10 @@ jobs:
 
       # A container that builds but serves a broken route table is the failure this
       # repository has already met once. Start it and ask it a real question.
+      #
+      # EXACTLY the command docs/deployment.md publishes: the port exposed with
+      # nothing in front of it, and no environment beyond what the image sets. Adding
+      # a -e here would test a configuration nobody runs.
       - name: Start it and check a route
         run: |
           docker run -d --name plimsoll -p 3001:3001 plimsoll:ci
@@ -81,6 +85,72 @@ jobs:
           echo "::error::container never became healthy"
           docker logs plimsoll
           exit 1
+
+      # The image shipped without data/, so this route answered 500 with the
+      # container's absolute path in the body and the two measurements this project
+      # spent $7.86 to obtain were unreachable in the published image (#101). The
+      # suite cannot catch that: it runs in the build stage, where the whole
+      # repository is present. Only the running container can.
+      - name: The measurements are reachable in the image
+        run: |
+          body=$(curl -sf http://127.0.0.1:3001/api/benchmarks) || {
+            echo "::error::/api/benchmarks did not answer 200 in the image"
+            docker logs plimsoll
+            exit 1
+          }
+          runs=$(printf '%s' "$body" | grep -o '"filename"' | wc -l)
+          echo "benchmark runs served by the image: $runs"
+          if [ "$runs" -lt 2 ]; then
+            echo "::error::the image ships without the measurements it is meant to serve"
+            exit 1
+          fi
+          if ! curl -sf http://127.0.0.1:3001/schema/measurement.schema.json > /dev/null; then
+            echo "::error::the schema every measurement file cites as its \$id is absent from the image"
+            exit 1
+          fi
+
+      # ATTACK IT. The headline finding of #101 was that the 240/minute ceiling —
+      # published as this project's security posture — did not engage at all against a
+      # rotating x-forwarded-for, because the limiter keyed on a header the caller
+      # writes. The fix is a default (TRUST_PROXY=0, pinned in the Dockerfile), and a
+      # default is only true of the thing that actually runs, so it is proved here
+      # rather than in a unit test that supplies its own environment.
+      #
+      # Deliberately not an exact count: the readiness probe and the image's own
+      # HEALTHCHECK also spend from this window. Before the fix this produced zero
+      # 429s out of 260; the assertion that distinguishes the two is "the ceiling
+      # engages at all", and a fixed header is attacked alongside it so a ceiling that
+      # refused everything indiscriminately could not pass either.
+      - name: A rotating X-Forwarded-For does not buy a fresh rate-limit counter
+        run: |
+          refused=0
+          served=0
+          for i in $(seq 1 260); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' \
+              -H "X-Forwarded-For: 203.0.113.$((i % 250))" \
+              http://127.0.0.1:3001/api/sources)
+            if [ "$code" = "429" ]; then
+              refused=$((refused + 1))
+            elif [ "$code" = "200" ]; then
+              served=$((served + 1))
+            fi
+          done
+          echo "rotating x-forwarded-for over 260 requests: $served served, $refused refused"
+          if [ "$refused" -eq 0 ]; then
+            echo "::error::the /api ceiling never engaged — the caller's header is still the key"
+            docker logs plimsoll
+            exit 1
+          fi
+          if [ "$served" -eq 0 ]; then
+            echo "::error::the ceiling refused every request, which is the opposite failure"
+            docker logs plimsoll
+            exit 1
+          fi
+          if ! docker logs plimsoll 2>&1 | grep -q 'trust proxy: 0'; then
+            echo "::error::the image did not start with trust proxy: 0"
+            docker logs plimsoll
+            exit 1
+          fi
 
       - name: Stop
         if: always()

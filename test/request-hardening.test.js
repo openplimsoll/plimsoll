@@ -26,9 +26,15 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 // Same shape as server.test.js: PORT=0 so the OS picks a port nothing holds, and the
 // port is read back out of the log rather than assumed.
 async function startServer(env = {}) {
+  const childEnv = { ...process.env, PORT: '0', NODE_ENV: 'test', ...env }
+  // `null` means UNSET, which spreading cannot express. A test of a default has to be
+  // able to remove a variable the harness's own environment might be carrying,
+  // otherwise it silently tests whatever the machine happened to export.
+  for (const [k, v] of Object.entries(childEnv)) if (v === null) delete childEnv[k]
+
   const proc = spawn(process.execPath, [join(ROOT, 'server', 'index.js')], {
     cwd: ROOT,
-    env: { ...process.env, PORT: '0', NODE_ENV: 'test', ...env },
+    env: childEnv,
     stdio: ['ignore', 'pipe', 'pipe']
   })
   let log = ''
@@ -82,6 +88,31 @@ const API_CEILING = 240
 const CEILING_AFTER_PROBE = API_CEILING - 1
 
 describe('the /api ceiling keys on an address the caller cannot choose', () => {
+  // THE DEFAULT, not a setting. This is the deployment docs/deployment.md publishes —
+  // `docker run -p 3001:3001 plimsoll`, nothing in front of it — and the first version
+  // of this fix defaulted TRUST_PROXY to 1, which left the headline reproduction
+  // working in exactly that deployment: the image set no override, so one hop was
+  // trusted where no proxy existed and the ceiling keyed on a header the caller wrote.
+  // Every other test here names a value; this one must name none, or it tests the
+  // configuration rather than what a stranger actually runs.
+  test('with no TRUST_PROXY set at all, a rotating x-forwarded-for buys nothing', async () => {
+    let srv
+    try {
+      srv = await startServer({ TRUST_PROXY: null })
+      const statuses = await hammer(
+        srv.base,
+        '/api/sources',
+        (i) => ({ 'x-forwarded-for': `203.0.113.${i % 250}` }),
+        CEILING_AFTER_PROBE + 6
+      )
+      assert.equal(statuses.filter((s) => s === 200).length, CEILING_AFTER_PROBE)
+      assert.equal(statuses.filter((s) => s === 429).length, 6,
+        'the shipped default must not trust a hop that is not there')
+    } finally {
+      stopServer(srv)
+    }
+  })
+
   // Published as this project's security posture, and before this it did not hold at
   // all: the limiter read x-forwarded-for by hand, so any rotating value gave every
   // request a fresh counter. 260 requests with a rotating header returned 258 x 200.
@@ -164,6 +195,39 @@ describe('the /api ceiling keys on an address the caller cannot choose', () => {
       stopServer(srv)
     }
   })
+
+  test('each documented deployment declares the hop count it actually has', async () => {
+    // The setting is only as good as the agreement between the code and the things
+    // that start it. The image documents a directly-exposed run and must therefore
+    // trust nothing; the blueprint runs behind exactly one Render proxy and must say
+    // so, because the safe default would otherwise key every visitor as that proxy and
+    // refuse the whole internet together. Checked here rather than left to a reviewer
+    // noticing: this diverged once already, with the image silently inheriting a
+    // default written for Render.
+    const dockerfile = readFileSync(join(ROOT, 'Dockerfile'), 'utf8')
+    const image = dockerfile.match(/^ENV\s+TRUST_PROXY=(\S+)\s*$/m)
+    assert.ok(image, 'the image must state its own assumption about the network')
+    assert.equal(image[1], '0',
+      '`docker run -p 3001:3001` has no proxy in front of it, so no forwarded address is believable')
+
+    const blueprint = readFileSync(join(ROOT, 'render.yaml'), 'utf8')
+    const app = blueprint.split(/^\s*- type:\s*web\s*$/m).find((s) => /^\s*name:\s*plimsoll\s*$/m.test(s))
+    assert.ok(app, 'render.yaml must still define the plimsoll service')
+    const hops = app.match(/key:\s*TRUST_PROXY\s*\n\s*value:\s*"?(\d+)"?/)
+    assert.ok(hops, 'the proxied deployment must declare its hop count, not inherit a default')
+    assert.equal(Number(hops[1]), 1, 'Render terminates TLS and adds exactly one hop')
+
+    // And the half that a file cannot assert: that the running server agrees with the
+    // image when nothing sets the variable at all.
+    let srv
+    try {
+      srv = await startServer({ TRUST_PROXY: null })
+      assert.match(srv.log(), /trust proxy: 0 —/,
+        'the default must be stated at startup, where an operator can catch it being wrong')
+    } finally {
+      stopServer(srv)
+    }
+  })
 })
 
 describe('analytics does not forward what the caller wrote', () => {
@@ -231,10 +295,23 @@ describe('analytics does not forward what the caller wrote', () => {
 
       const stats = await (await fetch(`${srv.base}/api/stats`)).json()
       assert.equal(stats.forwarded.ceilingPerMinute, 3)
-      // Nine figures, plus this very request for /api/stats, which is itself over the
-      // ceiling and is counted locally before it is refused a forward.
-      assert.equal(stats.forwarded.dropped, 10, 'an undercount must be visible, not silent')
+      assert.equal(stats.forwarded.sent, 3, 'nothing may be forwarded past the ceiling')
       assert.equal(stats.surface.figure, 12, 'the local counter is unaffected by the ceiling')
+
+      // The undercount is DERIVED, not counted by hand. An earlier version asserted
+      // `dropped === 10`, a number that silently included this very /api/stats request
+      // — so adding one unrelated request anywhere in this test would have moved it,
+      // and the next person would have "fixed" the constant rather than the code.
+      // Every counted request except the 'app' surface attempts exactly one forward,
+      // so sent + dropped must equal that total, whatever the total happens to be.
+      const attempted = Object.entries(stats.surface)
+        .filter(([surface]) => surface !== 'app')
+        .reduce((n, [, count]) => n + count, 0)
+      assert.ok(attempted > 3, `the ceiling must actually be exceeded, saw ${attempted}`)
+      assert.equal(stats.forwarded.sent + stats.forwarded.dropped, attempted,
+        'every attempted forward is either sent or counted as dropped')
+      assert.equal(stats.forwarded.dropped, attempted - 3,
+        'an undercount must be visible, not silent')
     })
   })
 })

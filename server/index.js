@@ -28,27 +28,42 @@ const benchmarkDir = process.env.BENCHMARK_DIR
   ? resolve(process.cwd(), process.env.BENCHMARK_DIR)
   : resolve(__dirname, '..', 'data', 'benchmarks')
 
-// WHICH HOP WE TRUST, AND WHY EXACTLY ONE.
+// WHICH HOP WE TRUST, AND WHY THE DEFAULT IS NONE.
 //
 // Every per-IP control in this process — the /api ceiling below, documentLimiter,
 // dynamicOgRateLimit, subscribe's own — is worth exactly as much as the address it
-// keys on. Without this setting Express reports the proxy for `req.ip`, so each
+// keys on. Without this setting Express reports the socket peer for `req.ip`, so each
 // control reached past it into `x-forwarded-for` by hand. That header is written by
 // the caller, so rotating it removed every one of those ceilings: the /api limit
 // published as this project's security posture never engaged at all.
 //
-// `1`, never `true`. Render terminates TLS and APPENDS the connecting address to
-// x-forwarded-for, so the rightmost entry is the one Render wrote and the only one a
-// client cannot choose. `trust proxy: 1` means precisely "take the rightmost entry".
-// `true` would take the leftmost — whatever the caller put there first — which is the
-// same bug wearing a reassuring name, and express-rate-limit rejects it for that reason.
+// THE DEFAULT IS 0 — believe no forwarded address, key on the socket. The first
+// attempt at this fix defaulted to 1, which reproduced the original bug in the
+// deployment this repository actually publishes: `docker run -p 3001:3001 plimsoll`,
+// straight out of docs/deployment.md, has nothing in front of it, so one trusted hop
+// means the ceiling keys on a header the caller writes. A default that is only correct
+// on the maintainer's host is not a default, it is an assumption about somebody else's
+// network, and being wrong about it hands the attacker the limiter. With no knowledge
+// of the topology the socket address is the one address this process established
+// itself, so it is the only honest key.
 //
-// Set TRUST_PROXY to the number of proxies actually in front of this process, not to
-// whatever makes a log look right. 0 is correct when it is exposed directly (`docker
-// run -p 3001:3001` with nothing ahead of it): there is then no forwarded address
-// worth believing, and the socket address is the only honest key. The default is 1
-// because the published deployment has exactly one proxy.
-const TRUST_PROXY = Number(process.env.TRUST_PROXY ?? 1)
+// A proxied deployment therefore DECLARES its hop count: render.yaml sets
+// TRUST_PROXY=1 on the service behind Render's TLS terminator, and the Dockerfile
+// pins 0 for the directly-exposed run it documents. Both are in the repository, so
+// neither is folklore.
+//
+// A number, never `true`. Render APPENDS the connecting address to x-forwarded-for,
+// so the rightmost entry is the one Render wrote and the only one a client cannot
+// choose. `trust proxy: 1` means precisely "take the rightmost entry". `true` would
+// take the leftmost — whatever the caller put there first — which is the same bug
+// wearing a reassuring name, and express-rate-limit rejects it for that reason.
+//
+// It fails in both directions, which is why the startup line below says the value out
+// loud rather than leaving it to be inferred. Too many trusted hops and the caller
+// chooses their own key; too few behind a real proxy and every visitor keys as the
+// proxy, so the entire internet shares one 240/minute bucket and is refused together.
+// Neither is visible in a response.
+const TRUST_PROXY = Number(process.env.TRUST_PROXY ?? 0)
 if (!Number.isInteger(TRUST_PROXY) || TRUST_PROXY < 0) {
   throw new Error(`TRUST_PROXY must be a non-negative integer; got '${process.env.TRUST_PROXY}'`)
 }
@@ -563,6 +578,16 @@ app.use((req, res) => {
 const server = app.listen(PORT, () => {
   startAnalyticsLog()
   console.log(`plimsoll listening on :${server.address().port}`)
+  // Said out loud because both ways of getting it wrong are silent in every response:
+  // see the TRUST_PROXY block at the top. An operator reading deploy logs can compare
+  // this one line against what is actually in front of the process.
+  console.log(TRUST_PROXY === 0
+    ? 'trust proxy: 0 — no forwarded address is believed; per-IP limits key on the ' +
+      'connecting socket. Correct when nothing proxies this process. Behind a proxy, ' +
+      'set TRUST_PROXY to the number of hops or every visitor shares one bucket.'
+    : `trust proxy: ${TRUST_PROXY} — per-IP limits key on x-forwarded-for counted ` +
+      `${TRUST_PROXY} from the right. Correct only if exactly ${TRUST_PROXY} proxies ` +
+      'are in front of this process; one too many and the caller chooses their own key.')
   if (!hasDist) {
     console.error('[FATAL-ISH] dist/index.html is MISSING. The API works; every page ' +
       'request will return 503. Check this service\'s build command — it must run ' +

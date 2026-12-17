@@ -229,7 +229,8 @@ const GC_PATH = {
 const GC_MAX_PER_MINUTE = Math.max(1, Number(process.env.GOATCOUNTER_MAX_PER_MINUTE) || 300)
 const GC_WINDOW_MS = 60 * 1000
 let gcWindowStart = 0
-let gcSent = 0
+let gcSent = 0        // this window only; reset when the window rolls
+let gcForwarded = 0   // cumulative, never reset — the published counterpart to gcDropped
 let gcDropped = 0
 
 function withinForwardBudget() {
@@ -243,11 +244,18 @@ function withinForwardBudget() {
     return false
   }
   gcSent++
+  gcForwarded++
   return true
 }
 
+// `sent` is cumulative and `dropped` is cumulative, so sent + dropped is every forward
+// this process has attempted — which is also every counted request bar the 'app'
+// surface. Publishing both rather than only the gap makes the undercount checkable
+// instead of merely visible: a reader, or a test, can confirm the two sides add up
+// without counting requests by hand. (gcSent is per-window and resets; gcForwarded
+// does not, which is why they are separate counters.)
 export function forwardStatus() {
-  return { ceilingPerMinute: GC_MAX_PER_MINUTE, dropped: gcDropped }
+  return { ceilingPerMinute: GC_MAX_PER_MINUTE, sent: gcForwarded, dropped: gcDropped }
 }
 
 export function forwardToGoatCounter(req, surface) {

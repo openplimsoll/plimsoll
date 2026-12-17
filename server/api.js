@@ -806,7 +806,20 @@ export const API_INDEX = {
     acceptedDecideParams: Object.fromEntries(Object.entries(DECIDE_PARAMS).map(([k, v]) =>
       [k, v.kind === 'number' ? `number ${v.min}-${v.max}${v.note ? ` (${v.note})` : ''}` : v.kind === 'oneOf' ? v.values.join('|') : v.kind]))
   },
+  // EVERY ROUTE THIS SERVER SERVES UNDER /api, because the 404 body tells callers
+  // "GET /api lists every available endpoint" and that sentence has to be true.
+  //
+  // It was not. /api/benchmarks — the two measured runs this project spent $7.86 to
+  // obtain, the only `measured` evidence it owns — was missing, so an agent following
+  // SKILL.md could not discover the data the paper most wants read, and a caller who
+  // typo'd the path got a 404 claiming completeness next to a list that omitted the
+  // route they were reaching for. health, stats and subscribe were missing with it.
+  //
+  // test/api-index.test.js derives the route list from server/index.js and fails on
+  // any route this object does not name, so the next route added cannot quietly fall
+  // out of the index the way these four did.
   endpoints: {
+    'GET /api': 'This index: every endpoint, the accepted /api/decide params, and how validation failures are reported.',
     'GET /api/decide': `Verdict + full TCO for one model. Workload EITHER as dailyRequests + avgTokensIn + avgTokensOut + peakiness, OR as peakTokPerMin + dutyPct + outputShare. avgTokensIn, avgTokensOut and peakiness default to the selected shape's own profile, so shape is a traffic profile and not just a context length. Also: model, precision, gpu, mode(rent|own|auto), sovereign(${BOOL_TRUE.join('|')} / ${BOOL_FALSE.join('|')}), cacheHitPct, batchPct. Break-even comes back as breakEvenDutyPct (0-100, same scale as dutyPct); breakEvenDuty is the deprecated 0-1 form. selfHost.fleetCeilingPerDay is what the fleet can serve; breakEvenTokensPerDay is a cost crossover and not a capacity.`,
     'GET /api/affordable': 'Which model can I afford? Walks the catalogue at one workload and one budget and returns, per model, the cheapest reachable option — or what it would take. Ranks the whole catalogue unless limit says otherwise, and says so via truncated + catalogueTotal; `truncated` means a cap was in play, and `unpriceable` counts models that were in scope and could not be priced. Takes every /api/decide param plus capitalNow, monthlyBudget, horizonMonths and limit.',
     'GET /api/budget': 'The inverse question: given capitalNow + monthlyBudget + horizonMonths, which options are actually reachable, which is cheapest over the horizon, and which is cheaper but unaffordable. Takes every /api/decide param plus those three. Owning needs its capex on day one; an amortised monthly figure hides that, so owning is charged as upfrontUSD plus a running monthlyUSD that excludes the amortisation. servesPerDay is physical capacity for the two self-host options and what the monthly budget buys for the metered one.',
@@ -819,6 +832,12 @@ export const API_INDEX = {
     'GET /api/providers': 'Neocloud providers + reference pricing.',
     'GET /api/gpus': 'GPU catalog (VRAM, rent/own price, power).',
     'GET /api/precisions': 'Serving precisions (fp16/fp8/int4).',
-    'GET /api/prices': 'The dated live pricing feed (LiteLLM).'
+    'GET /api/prices': 'The dated live pricing feed (LiteLLM).',
+    'GET /api/benchmarks': 'Every submitted throughput measurement: one entry per run, with hardware, model, precision, the tokens/sec observed and the confidence grade it was awarded. These are the only measured numbers in the project; everything else on this index is published, derived or estimated. 503 rather than 500 on a deployment that shipped without data/.',
+    'GET /api/benchmarks/:filename': 'One run in full, exactly as committed under data/benchmarks, including the sweep points the summary reduces. Filename as listed by GET /api/benchmarks.',
+    'GET /api/stats': 'First-party request counts — surface, caller class, endpoint, and how many analytics forwards were dropped at the per-minute ceiling. Counts only: no IPs, no cookies, no identifiers, no per-request records.',
+    'GET /api/health': 'Liveness. { ok: true } and nothing else; exempt from the redirect the legacy hostname applies.',
+    'GET /api/subscribe': 'What POST /api/subscribe expects, so the contract is discoverable without sending an address.',
+    'POST /api/subscribe': 'Mailing-list signup. Body { email }. Anything that is not a usable address — including a non-string — is a 400 with JSON, never an error page. 503 when the deployment has no webhook configured, because losing an address silently is worse than refusing it.'
   }
 }
