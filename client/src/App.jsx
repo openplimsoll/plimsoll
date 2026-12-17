@@ -64,7 +64,6 @@ export default function App() {
           free, it needs no address, and saying so is the point — a wall would
           contradict the argument the document makes. */}
       <div className="research-bar">
-        <span className="rb-label">Free research</span>
         <span className="rb-text">
           <b>From Free Weights to Reliable Tokens</b> — the ten layers between a
           checkpoint and a billable token, with every figure sourced and dated.

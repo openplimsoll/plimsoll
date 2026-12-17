@@ -1124,12 +1124,6 @@ main.app-main > footer,
   border-bottom: 1px solid #2a2d20;
   flex-wrap: wrap;
 }
-.research-bar .rb-label {
-  flex: none;
-  font-size: 11px; letter-spacing: .1em; text-transform: uppercase;
-  color: #142333; background: #b9d194;
-  padding: 2px 8px; border-radius: 3px; font-weight: 650;
-}
 .research-bar .rb-text { flex: 1 1 320px; min-width: 0; }
 .research-bar .rb-text b { color: #f2f0e6; font-weight: 600; }
 .research-bar .rb-links { flex: none; display: flex; gap: 14px; }

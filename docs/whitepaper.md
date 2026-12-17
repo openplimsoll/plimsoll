@@ -38,6 +38,22 @@ reproduce. That second part is structural, not technical: a provider's customers
 at different hours for unrelated reasons, while your applications peak together because
 they serve the same business on the same working day.
 
+## Not all tokens are the same, any more than all calories are
+
+A calorie is a real unit and a nutrition label is not lying to you. But nobody who has
+tried to change their body believes that two thousand calories of sugar and two
+thousand calories of fish do the same thing. The number is identical. What it does is
+not.
+
+**A token is the calorie of this industry.** Price lists quote dollars per million and
+every planning conversation treats those millions as interchangeable. They are not. A
+million tokens dribbled out to one user at a time, each reply waited on, is a
+completely different physical event from a million tokens produced overnight in a
+batch — different hardware, different utilisation, different bill. Same count. Same
+price per million on the page.
+
+This is the part the arithmetic misses, and it is measurable.
+
 ## The number nobody asks for, and should
 
 Hold the model, the hardware and the token volume constant. Change only the *shape* of
@@ -53,7 +69,9 @@ the work:
 *Same model, same hardware, same 500 million tokens a day.*
 
 **Workload shape moves the answer by three and a half times — more than choosing a
-different model does.** A reasoning product and a batch pipeline on identical
+different model does.** That is the calorie problem with a number on it: the same
+count of tokens, bought at the same price per million, costing three and a half times
+as much to actually serve. A reasoning product and a batch pipeline on identical
 infrastructure are not the same decision, and "should we self-host?" has no answer
 that survives the removal of "for what workload."
 
