@@ -59,18 +59,55 @@ permissions:
   issues: write
 
 jobs:
+  # WHY THIS JOB EXISTS AT ALL: `jobs.<id>.if` cannot see the `secrets` context.
+  # GitHub does not expose it there, and a reference to it does not evaluate to
+  # empty — the workflow fails to parse, so every push and every pull request got a
+  # 0s startup failure for a check that had never run once. That is the same "always
+  # red" failure the note below is about, arriving by a different door.
+  #
+  # Secrets ARE readable from a step, so the gate is read here into a plain output
+  # and the review job keys off that. Everything that can be decided without the
+  # secrets context stays on this job's `if`, so a drive-by comment on an unrelated
+  # issue still starts no runner.
+  #
+  # Skip bots, skip comments that are not addressed to Claude, before spending
+  # anything. The action checks the trigger phrase too, but filtering here avoids
+  # starting a runner at all.
+  #
+  # The bot exclusion is not an optimisation. Without it the action reaches the
+  # actor check and ERRORS — "Workflow initiated by non-human actor: dependabot"
+  # — so every single Dependabot pull request carries a red X for a review nobody
+  # wanted. A permanently-failing check on routine PRs is how a repository teaches
+  # everyone to ignore its Actions tab, which this project has already written
+  # down as a thing to avoid (see dependabot-auto-merge.yml and keep-warm.yml).
+  # A dependency bump does not need a code review; a person reads the major ones.
+  preflight:
+    if: |
+      github.actor != 'dependabot[bot]' &&
+      github.event.sender.type != 'Bot' &&
+      (github.event_name == 'pull_request' ||
+       (contains(github.event.comment.body, '@claude') &&
+        contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      configured: ${{ steps.credential.outputs.configured }}
+    steps:
+      - name: Is a credential configured
+        id: credential
+        env:
+          OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          if [ -n "$OAUTH_TOKEN" ] || [ -n "$API_KEY" ]; then
+            echo 'configured=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'configured=false' >> "$GITHUB_OUTPUT"
+            echo 'No Anthropic credential is configured, so the review is skipped.'
+          fi
+
   review:
-    # Skip bots, skip drafts, and skip comments that are not addressed to Claude,
-    # before spending anything. The action checks the trigger phrase too, but
-    # filtering here avoids starting a runner at all.
-    #
-    # The bot exclusion is not an optimisation. Without it the action reaches the
-    # actor check and ERRORS — "Workflow initiated by non-human actor: dependabot"
-    # — so every single Dependabot pull request carries a red X for a review nobody
-    # wanted. A permanently-failing check on routine PRs is how a repository teaches
-    # everyone to ignore its Actions tab, which this project has already written
-    # down as a thing to avoid (see dependabot-auto-merge.yml and keep-warm.yml).
-    # A dependency bump does not need a code review; a person reads the major ones.
+    needs: preflight
     # The secret check is first and it is not an optimisation. With neither token
     # set the action does not no-op — it ERRORS, so every pull request from every
     # contributor carries a failing `review` check for a review that was never
@@ -81,13 +118,10 @@ jobs:
     # ignore the list, which is the exact failure this repository has already
     # written down twice (dependabot-auto-merge.yml, keep-warm.yml). Skipped is
     # honest. Red is a lie about the state of the branch.
-    if: |
-      (secrets.CLAUDE_CODE_OAUTH_TOKEN != '' || secrets.ANTHROPIC_API_KEY != '') &&
-      github.actor != 'dependabot[bot]' &&
-      github.event.sender.type != 'Bot' &&
-      (github.event_name == 'pull_request' ||
-       (contains(github.event.comment.body, '@claude') &&
-        contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)))
+    #
+    # Everything else this used to test is on `preflight`, and a skipped `preflight`
+    # skips this job too.
+    if: needs.preflight.outputs.configured == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
