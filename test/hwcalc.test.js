@@ -132,6 +132,50 @@ describe('fleet sizing', () => {
       `aggregate KV ${provisioned.toFixed(0)}GB exceeds the fleet's peak ${fleetPeak.toFixed(0)}GB ` +
       `across ${fleet.replicas} replicas — concurrency is being charged per replica`)
   })
+
+  // Splitting concurrency across replicas makes each replica smaller, and a
+  // smaller replica is never faster, so the sizing walks upward and is capped.
+  // The cap has to err somewhere; it errs towards MORE replicas, because the one
+  // thing a cost model must not print is a fleet that cannot serve the traffic it
+  // is costed for — that $/1M would read as a bargain. This pins the invariant
+  // over the whole catalogue rather than over the one case that happens to
+  // iterate: whatever the loop returns, the replicas it returns can carry the
+  // peak it was handed.
+  test('the fleet it returns can actually serve the peak it was sized for', () => {
+    const shapes = WORKLOAD_SHAPES.filter((s) => s.id === 'reasoning' || s.id === 'chat' || s.id === 'agentic')
+    let multiReplica = 0
+    for (const m of pricedModels(J('server/paper-prices.json'))) {
+      for (const g of pricedGpus(J('server/paper-gpu-prices.json'))) {
+        const precision = servingPrecisionFor(m)
+        for (const shape of shapes) {
+          const wl = deriveWorkload({
+            dailyRequests: 500e6 / (shape.avgIn + shape.avgOut),
+            avgTokensIn: shape.avgIn, avgTokensOut: shape.avgOut, peakiness: shape.peakiness
+          })
+          const concurrency = deriveConcurrency({
+            peakTokPerMin: wl.peakTokPerMin, avgTokensIn: shape.avgIn, avgTokensOut: shape.avgOut
+          })
+          const work = decodeEquivalentTokens({
+            inTokens: 1 - wl.outputShare, outTokens: wl.outputShare, prefixReuse: shape.prefixReuse
+          })
+          const peak = wl.peakTokPerMin * work
+          const fleet = gpusForDemand(m, g, precision, peak, { ctxTokens: shape.ctxTokens, concurrency })
+          if (fleet.replicas > 1) multiReplica++
+          const where = `${m.id}/${g.id}/${precision}/${shape.id}`
+          if (!(fleet.replicaTokMin > 0)) continue // no throughput figure; capacity is undefined
+          assert.ok(fleet.replicas * fleet.replicaTokMin >= peak - 1e-6,
+            `${where}: ${fleet.replicas} replicas x ${fleet.replicaTokMin.toFixed(0)} tok/min ` +
+            `cannot serve a peak of ${peak.toFixed(0)} tok/min`)
+          // A replica is never routed more than it was sized to hold.
+          assert.ok(fleet.concurrencyPerReplica >= Math.ceil(concurrency / fleet.replicas),
+            `${where}: a replica is routed more requests than it holds KV for`)
+        }
+      }
+    }
+    // The invariant is trivially true at one replica, so say out loud that the
+    // sweep actually exercised the branch that splits concurrency.
+    assert.ok(multiReplica > 0, 'the sweep must include fleets of more than one replica')
+  })
 })
 
 describe('workload derivation', () => {

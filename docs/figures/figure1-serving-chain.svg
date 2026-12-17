@@ -150,6 +150,6 @@
   <text x="44" y="437" font-size="12" fill="#6e6e73">
     <tspan font-weight="700" fill="#1d1d1f">And no single break-even.</tspan>
     <tspan> Same model, same hardware, same token volume — workload shape alone moves the answer</tspan>
-    <tspan font-weight="700" fill="#1d1d1f"> 1.7× to 6.0×</tspan><tspan>, further than model choice does.</tspan>
+    <tspan font-weight="700" fill="#1d1d1f"> 1.7× to 3.9×</tspan><tspan>, further than model choice does.</tspan>
   </text>
 </svg>
