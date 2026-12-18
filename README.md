@@ -225,23 +225,31 @@ so the public claim and the machine-readable one cannot drift apart.
 - **Fallback:** a bundled dated snapshot (`server/snapshot.json`) so the tool
   never shows a blank. Every result carries a visible **prices-as-of** date.
 
-### Measured price history — and why "~10×/year" is wrong
+### Reconstructed price history — and why "~10×/year" is wrong
 
 The tool used to repeat the industry line that inference prices fall ~10×/year.
 `server/backfill-history.js` recovers the real series from the price feed's own
 git history, and it does not support that claim:
 
-- **Fixed basket** (the same 19 models, Jan 2025 → Jul 2026): **0.98×/year.**
-  Per-model list prices are essentially *flat*. A model you picked 18 months ago
+- **Fixed basket** (the same 19 models, 2025-03 → 2026-11): **0.96×/year.**
+  Per-model list prices are essentially *flat*. A model you picked 20 months ago
   costs about what it cost then, and several rose.
-- **Cheapest available**: $0.100 → $0.040/1M, about **46%/year** — but that fall
+- **Cheapest available**: $0.100 → $0.050/1M, about **34%/year** — but that fall
   comes entirely from *cheaper new models arriving*, not from existing prices
-  dropping.
+  dropping. It is not even monotone: the minimum sat at $0.040 for eleven months
+  and *rose* to $0.050 when the model holding it left the feed.
 
-Those two rates differ by ~20× and mean different things. Which one applies to
-you depends on whether you actually re-platform every time something cheaper
+Those two rates differ by roughly 9× and mean different things. Which one applies
+to you depends on whether you actually re-platform every time something cheaper
 ships. Quoting the fast rate while staying on one model overstates the case
 against buying hardware — the Sovereign view now makes you pick.
+
+The window **slides**: the series is rebuilt from git each time, so old points
+drop off the front and these figures move with it. `GET /api/history` is the
+authoritative copy; the paper reads a pinned snapshot
+(`server/paper-price-history.json`, 2025-01 → 2026-09) which gives 0.95×/year and
+34%/year over the same 20-month span — a ratio of about 7×. Neither reading is
+anywhere near 10×/year.
 
 ### How models are priced
 
@@ -368,7 +376,7 @@ See [`SKILL.md`](./SKILL.md) for the agent-facing skill definition (also served 
 - `GET /api/compare?limit=10&…` — verdict + $/1M across the first N models
 - `GET /api/models` — open-model catalog with dimensions (size, context, license, modality, cutoff) and live in/out pricing with provider spread
 - `GET /api/frontier` — frontier closed-model prices (GPT / Claude / Gemini) from the feed
-- `GET /api/history` — measured price history: fixed-basket vs cheapest-available decline rates
+- `GET /api/history` — `derived` price history: fixed-basket vs cheapest-available decline rates
 - `GET /api/sources` — full provenance for every data layer, plus known gaps and credits
 - `GET /api/openrouter` — connector freshness, provider jurisdictions, and which models are served at more than one precision
 - `GET /api/gpus` — GPU catalog with **live** rental prices (min/median/max) and dated capex

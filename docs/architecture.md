@@ -169,7 +169,7 @@ the same failure as one that re-derives its own *arithmetic*.
 
 ```
    every pull request
-   ├── test (node 20/22/24) ....... 139 assertions, 19 files
+   ├── test (node 20/22/24) ....... 327 tests, 33 files
    ├── published figures unchanged  regenerates the paper, diffs the transcript
    ├── committed data is sane ..... snapshots valid, log append-only,
    │                                offline fallback still prices the catalogue
@@ -234,7 +234,7 @@ estimate.
 |---|---|
 | **Throughput** | fitted to one third-party run, no batch-size or GPU-count term. Graded `published`. Swings ~100× with batch size. |
 | **Tensor parallelism** | a modelling assumption. Both in-house measurements are single-GPU and cannot speak to it. (#35) |
-| **KV architecture** | published for 15 of 55 models, estimated for 40 — and it drives fleet size directly. (#9) |
+| **KV architecture** | published for 16 of 55 models, estimated for 39 — and it drives fleet size directly. (#9) |
 | **Staffing** | $3,000/month, no claimed provenance, and ~86% of the headline gap. (#58) |
 | **Amortisation** | `amortMonths: 36` is a *financing* assumption wearing a technical label. At the headline fleet, owning does not overtake renting until month 63. |
 | **No cost of capital** | a dollar today counts as a dollar in month 36, which flatters owning. |

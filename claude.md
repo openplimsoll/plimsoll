@@ -41,10 +41,13 @@ holds withdrawn phrasings and fails anywhere they survive — UI copy, docs, com
 this file. It has caught the same retracted claim three separate times, twice in
 writing meant to explain the test.
 
-**Confidence grades are never upgraded quietly.** `measured` / `derived` /
-`published` / `estimate`. An estimate that becomes more *confident* is still an
-estimate. Throughput is graded `published` despite two real measurements existing,
-because they are a 0.6B model on cards outside the catalogue by one operator.
+**Confidence grades are never upgraded quietly.** `measured` / `observed` /
+`derived` / `published` / `estimate` — five rungs, not four. `observed` is the one
+most easily dropped, and it exists because `measured` had been awarded to data the
+project merely fetched; it now carries 4 of the 14 layers, while nothing holds
+`measured`. An estimate that becomes more *confident* is still an estimate.
+Throughput is graded `published` despite two real measurements existing, because
+they are a 0.6B model on cards outside the catalogue by one operator.
 
 ## What is deliberately unfinished
 
@@ -55,7 +58,7 @@ Stated here so nobody mistakes a gap for an oversight. The full list with grades
   single-GPU. (#35)
 - **Throughput** rests on ten of eleven anchors from one third-party run, with no
   batch-size and no GPU-count term. (#6)
-- **KV architecture** is published for 15 of 55 models, estimated for the other 40 — and
+- **KV architecture** is published for 16 of 55 models, estimated for the other 39 — and
   it drives fleet size directly. (#9)
 - **The capability tier is editorial.** The last `estimate` in the provenance table.
   (#39)

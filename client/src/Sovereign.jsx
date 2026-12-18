@@ -25,13 +25,17 @@ export default function Sovereign({ feed, gpuFeed, history, orInfo, embedded }) 
   const [precision, setPrecision] = useState('fp8')
   const [dutyPct, setDutyPct] = useState(30)
   const [peakTokPerMin, setPeak] = useState(500000)
-  // Default to the MEASURED decline, not the folklore figure. Two rates apply and
-  // they differ ~20x, so the user picks which world they're in (see below).
+  // Default to the reconstructed decline, not the folklore figure. Two rates apply
+  // and they differ by roughly 9x, so the user picks which world they're in (below).
   const [driftMode, setDriftMode] = useState('switch')
   const [driftOverride, setDriftOverride] = useState(null)
+  // The fallbacks are what the series gives when the history feed is unavailable, so
+  // the projection does not silently change meaning offline. `switch` sat at 46 long
+  // after the series ended at ~34, which is the figure the paper withdrew (#102);
+  // these two track server/price-history.json and move when it is rebuilt.
   const measured = {
-    stay: history ? Math.max(0, -history.fixedBasket.annualChangePct) : 2,
-    switch: history ? history.cheapestAvailable.annualDeclinePct : 46
+    stay: history ? Math.max(0, -history.fixedBasket.annualChangePct) : 4,
+    switch: history ? history.cheapestAvailable.annualDeclinePct : 34
   }
   const driftPct = driftOverride ?? Math.round(measured[driftMode])
 

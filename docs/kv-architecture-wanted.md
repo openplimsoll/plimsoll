@@ -1,4 +1,4 @@
-# Wanted: KV-cache architecture for 40 models
+# Wanted: KV-cache architecture for 39 models
 
 **This is the best first contribution to this project, and it needs no knowledge of
 the codebase.**
@@ -11,7 +11,7 @@ KV bytes per token = 2 x layers x kv_heads x head_dim x bytes
 
 That number decides how much GPU memory a replica needs, and therefore how many GPUs
 a deployment needs, and therefore the cost. We have published parameters for
-**15 of 55** catalogue models. The other **40** are
+**16 of 55** catalogue models. The other **39** are
 estimated from parameter count, which is exactly what the paper argues is wrong: a
 671B model with multi-head latent attention holds a *smaller* cache per token than a
 70B model with grouped-query attention.
@@ -66,7 +66,6 @@ another estimate, which is what we already have.
 | Command R | `command-r` | 35B total, 35B active | Cohere | no parameters |
 | Codestral 22B | `codestral` | 22B total, 22B active | Mistral | no parameters |
 | InternLM2.5 20B | `internlm-20b` | 20B total, 20B active | Shanghai AI Lab | no parameters |
-| Phi-4 14B | `phi-4` | 14B total, 14B active | Microsoft | no parameters |
 | Qwen 2.5 14B | `qwen-14b` | 14B total, 14B active | Alibaba | no parameters |
 | Gemma 3 12B | `gemma3-12b` | 12B total, 12B active | Google | no parameters |
 | Pixtral 12B | `pixtral-12b` | 12B total, 12B active | Mistral | no parameters |
