@@ -624,7 +624,13 @@ export function modelEconomics(model, gpu, precision, opts) {
     workFactor,            // decode-equivalent work per billable token
     prefixReuse, ctxTokens, concurrency,
     selfHostMonthly, apiMonthly, monthlyTokens, fleetUtil, breakdown,
-    opexExCapex,           // selfHostMonthly with the amortised purchase removed
+    // selfHostMonthly with the amortised purchase — and the overhead levied on
+    // that share — taken back out: what the fleet costs to RUN once the hardware
+    // is paid for. It is computed above for the payback figure, and returned
+    // because any surface that charges capex on day one needs exactly this number
+    // for the month. A second surface rebuilding it from `breakdown`, even by an
+    // identical formula, is how two surfaces drift apart. See #89.
+    opexExCapex,
     // The window the purchase is written down over, and therefore the span this
     // fleet is assumed to last. A horizon longer than it is a horizon in which the
     // hardware has to be bought again, which nothing here models.

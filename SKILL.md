@@ -25,11 +25,12 @@ State the workload **either** the human way (`dailyRequests` + token sizes) **or
 | Param | Default | Meaning |
 |---|---|---|
 | `model` | `llama-70b` | Model id (see `GET /api/models`) |
+| `shape` | `chat` | Workload shape: `chat` \| `rag` \| `agentic` \| `coding` \| `reasoning` \| `batch`. **A shape is a whole traffic profile**, not just a context length: it sets `avgTokensIn`, `avgTokensOut` and `peakiness` as well as resident context and prefix reuse. |
 | **Workload A — by traffic** | | *preferred; state it the way you know it* |
 | `dailyRequests` | — | Requests per day. Presence of this switches to traffic mode. |
-| `avgTokensIn` | `2000` | Avg input tokens per request (prompt + context) |
-| `avgTokensOut` | `500` | Avg output tokens per request |
-| `peakiness` | `3` | Peak-to-average ratio. `1` = flat/batch, `2.5` = business hours, `4` = consumer-spiky |
+| `avgTokensIn` | *the `shape`'s* | Avg input tokens per request (prompt + context). `chat` is 1000, `agentic` 12000. |
+| `avgTokensOut` | *the `shape`'s* | Avg output tokens per request. `chat` is 400, `reasoning` 4000. |
+| `peakiness` | *the `shape`'s* | Peak-to-average ratio. `1` = flat/batch, `2.5` = business hours, `4` = consumer-spiky. Every shape but `batch` is 2.5; `batch` is 1. |
 | **Workload B — by fleet** | | *original params, unchanged* |
 | `peakTokPerMin` | `100000` | Peak tokens/min — sizes the self-host fleet |
 | `dutyPct` | `30` | % of the time you actually need peak (the key variable) |
@@ -41,7 +42,7 @@ State the workload **either** the human way (`dailyRequests` + token sizes) **or
 | `precision` | *observed serving precision for the model* | `fp16` \| `fp8` \| `int4` — omit to get what providers actually serve it at; the response reports `precisionBasis` |
 | `gpu` | `h100` | GPU id (see `GET /api/gpus`) |
 | `mode` | `auto` | `rent` \| `own` \| `auto` (auto = cheaper of the two) |
-| `sovereign` | `false` | If `true`, data must stay in-house → self-host is forced; returns the premium |
+| `sovereign` | `false` | Data must stay in-house → self-host is forced, and the response states the premium. Accepts `true`/`1`/`yes`/`y`/`on` and `false`/`0`/`no`/`n`/`off`, case-insensitively; anything else is a `400` naming that set. It used to be read as `false` whatever you wrote, which answered the opposite question — half the fleet, half the capex — under HTTP `200`. |
 
 **The parameter list above is exhaustive, and the API enforces that.** Anything not in
 it is a `400`, not a silent default — `?requests=200000` used to be accepted, ignored,
@@ -68,13 +69,15 @@ curl "https://plimsoll.onrender.com/api/decide?model=llama-70b&dailyRequests=200
 {
   "model": { "id": "llama-70b", "label": "Llama 3.3 70B", "params": 70, "license": "Llama", "commercial": true, "cutoff": "Dec 2023" },
   "workload": { "peakTokPerMin": 1041667, "dutyPct": 33.33, "outputShare": 0.2, "monthlyTokens": 15000000000,
-                "dailyTokens": 500000000, "statedAs": "requests", "cacheHitPct": 50, "batchPct": 0, "precision": "fp16", "gpu": "h100" },
+                "dailyTokens": 500000000, "statedAs": "requests", "shape": "chat", "cacheHitPct": 50, "batchPct": 0, "precision": "fp16", "gpu": "h100" },
   "verdict": "neocloud",
   "recommendation": "Use a neocloud API — self-host (own, the cheaper basis) would still cost ~32x the neocloud bill at 33% duty.",
   "sovereign": false,
   "selfHost": { "basis": "own", "gpus": 52, "vramGB": 182, "capexUSD": 1924000, "monthlyUSD": 75892, "per1MUSD": 5.06,
+                "fleetCeilingPerDay": 1500000480,
                 "breakEvenDutyPct": null, "breakEvenDuty": null, "breakEvenTokensPerDay": null, "breakEvenBeyondFleetCapacity": true, "paybackMonths": null,
-                "rent": {"monthlyUSD": 208800, "per1MUSD": 13.92, "gpus": 52}, "own": {"monthlyUSD": 75892, "per1MUSD": 5.06, "gpus": 52} },
+                "rent": {"monthlyUSD": 208800, "per1MUSD": 13.92, "gpus": 52},
+                "own": {"monthlyUSD": 75892, "per1MUSD": 5.06, "gpus": 52, "monthlyExCapexUSD": 14431} },
   "neocloud": {
     "source": "live", "inPer1MUSD": 0.23, "outPer1MUSD": 0.4, "cacheReadPer1MUSD": 0.02,
     "cacheApplied": true, "batchFactor": 1, "splitPricing": true,
@@ -92,6 +95,20 @@ curl "https://plimsoll.onrender.com/api/decide?model=llama-70b&dailyRequests=200
 }
 ```
 (At neocloud's low per-token prices, the verdict is usually `neocloud` unless duty is very high or the workload is huge; `breakEvenDutyPct: null` means self-host never wins within 0–100% at this workload.)
+
+**`fleetCeilingPerDay` is a capacity; `breakEvenTokensPerDay` is a price crossover.** The
+first is what the sized fleet can physically deliver in a day — roughly `peakTokPerMin`
+sustained for 1,440 minutes, which is the figure above. The second is the daily volume at
+which the self-host bill equals the API bill, and it is `null` when that volume is beyond
+what the fleet can serve (`breakEvenBeyondFleetCapacity`). They are different quantities;
+`/api/budget` used to publish the second where the page shows the first, understating a
+fleet by more than 2×.
+
+**`own.monthlyExCapexUSD` is what the fleet costs to RUN.** `own.monthlyUSD` has the
+purchase price amortised into it, which is right for a cost per token and wrong beside a
+day-one capex charge: `capexUSD + monthlyUSD × months` pays for the hardware twice. Use
+`capexUSD` up front plus `monthlyExCapexUSD` per month — which is exactly what
+`/api/budget` does.
 
 **Read break-even off `breakEvenDutyPct`, not `breakEvenDuty`.** `breakEvenDutyPct` is on
 the same 0–100 scale as the `dutyPct` input, so `workload.dutyPct > selfHost.breakEvenDutyPct`
@@ -114,6 +131,8 @@ Always surface `pricesAsOf` and the relevant `caveats` to the user; never presen
 
 ## Other endpoints
 - `GET /api/compare?limit=10&…` — verdict + $/1M for the first N models at one workload (leaderboard style). Accepts any `/api/decide` workload param.
+- `GET /api/budget?capitalNow=…&monthlyBudget=…&horizonMonths=36&…` — the inverse question. Which options are actually reachable on that money, which is cheapest over the horizon, and which is cheaper but unaffordable because the cash is needed on day one. Takes every `/api/decide` param. `servesPerDay` is physical capacity for `own`/`rent` and what the budget buys for `api`.
+- `GET /api/affordable?monthlyBudget=…&…` — "which model can I afford?" Ranks the **whole** catalogue smallest-first against one budget and one workload. `limit` caps it from the cheap end and sets `truncated`; `unpriceable` counts models that were in scope and could not be priced. `largestAffordable` and `cheapestAffordable` are computed over `considered`, so check `truncated` before quoting them.
 - `GET /api/models` — open-model catalog with dimensions: `params`, `active` (MoE), `ctx` (context K), `license` + `commercial`, `modality`, `org`/`country`, `quality` tier, `cutoff` (knowledge cutoff), plus `price` (`in`/`out`/`cacheRead`, `spread`, `keys`, `source`) and `livePrice`. Also returns `priceCoverage` — how many entries are feed-priced vs curated.
 - `GET /api/frontier` — frontier closed-model prices (GPT / Claude / Gemini) from the live feed.
 - `GET /api/openrouter` — connector snapshot: freshness (weekly cadence), provider jurisdictions (HQ + datacenters), and models served at more than one precision.
