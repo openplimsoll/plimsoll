@@ -2,7 +2,7 @@
 // opex, tokens/min capacity, self-host $/1M, and break-even vs that model's API
 // price. Everything here is a pure function of hwdata.js inputs + the settings.
 
-import { GPUS, PRECISIONS, kvArchFor } from './hwdata.js'
+import { GPUS, PRECISIONS, kvArchFor, CAPEX_AS_OF } from './hwdata.js'
 import { throughputFor } from './throughput.js'
 
 const HOURS_MO = 720
@@ -605,6 +605,15 @@ export function modelEconomics(model, gpu, precision, opts) {
 
   return {
     vram, numGpus, usableGpus, floorVram, capacityTokMin, capex,
+    // The date of the purchase prices this capex is built from, returned beside the
+    // figure rather than left for a surface to look up. Every other price here has a
+    // feed; capex has none, so hwdata.js says in as many words that it must not be
+    // presented as live — and a surface holding a dated capex and no date reaches
+    // for whichever date is in scope, which on the budget page was the LiteLLM
+    // model-price feed's. A label and the number it labels have to come off the same
+    // object (docs/architecture.md §3). It falls back to the catalogue's own date
+    // only because that catalogue is where an undated `gpu.capex` came from too.
+    capexAsOf: gpu.capexAsOf || CAPEX_AS_OF,
     residual, residualPct: mode === 'own' ? clamp01(residualPct) : 0,
     vramDetail: vramBreakdown(model, precision, serving),
     workFactor,            // decode-equivalent work per billable token

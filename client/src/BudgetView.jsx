@@ -2,7 +2,7 @@ import React, { useMemo, useState, useEffect, useRef } from 'react'
 import { pricedModels, pricedGpus, servingPrecisionFor } from './hwdata.js'
 import { WORKLOAD_SHAPES } from './hwcalc.js'
 import { calculateEstimate } from './estimate.js'
-import { budgetPlan, budgetVerdict, cumulative, applyBudgetEdit, ownCashflow } from './budget.js'
+import { budgetPlan, budgetVerdict, cumulative, applyBudgetEdit, ownCashflow, budgetArtefacts } from './budget.js'
 import { decodeEstimateSearch, encodeEstimateSearch } from './urlState.js'
 
 // The budget question, given its own page.
@@ -94,32 +94,42 @@ export default function BudgetView({ feed, gpuFeed, orInfo }) {
   const priced = plan.horizonMonths
   const verdict = budgetVerdict(plan, money)
   const shareUrl = `${window.location.origin}${window.location.pathname}${encodeEstimateSearch(urlState)}`
+  // TWO DATES, NOT ONE. The per-month and per-token figures move with the model
+  // price feed; the up-front column is purchase prices that have no feed at all.
+  // The capex date is read off the same object as the capex — see ownCashflow —
+  // rather than off whatever date the page happens to be holding, which is how an
+  // up-front figure dated 2026-07 came to be published under the feed's today.
+  const pricesAsOf = feed?.asOf || 'unknown'
+  const capexAsOf = ownCash.upfrontAsOf
   // Said the way the link states it. A link in peak mode carries no request count
   // at all, so reporting one would be inventing it.
   const workloadSummary = inputMode === 'peak'
     ? `${Number(state.rawPeak).toLocaleString('en-US')} tokens/min at peak, ${state.rawDuty}% duty`
     : `${Number(dailyRequests).toLocaleString('en-US')} requests/day`
 
-  // What somebody forwards internally. Leads with the sentence, carries the table,
-  // and keeps the as-of date and the link — a budget pasted into a thread without
-  // its date is a number nobody can check.
-  const asMarkdown = () => [
-    `## Can we afford to serve ${model.label}?`,
-    '',
+  // The three things this page hands to somebody who is not looking at it. All of
+  // them are assembled in budget.js, because the panel above them promises a date
+  // and two of the three used to carry none — and a promise kept in three places
+  // is a promise broken in two of them.
+  const share = budgetArtefacts({
+    modelLabel: model.label,
     verdict,
-    '',
-    `| Option | Up front | Per month | Over ${priced} mo | Reachable |`,
-    '|---|---|---|---|---|',
-    ...plan.options.map((o) => `| ${o.label} | ${o.upfront > 0 ? money(o.upfront) : '—'} | ${money(o.monthly)} | ${money(o.totalOverHorizon)} | ${o.cashflowFeasible ? 'yes' : (o.blockedBy === 'capital' ? `needs ${money(o.capitalShort)} capital` : `${money(o.runRateShort)}/mo over`)} |`),
-    '',
-    `Workload: ${workloadSummary}, ${shape.label || shape.id}.`,
-    `Budget: ${money(capitalNow)} capital, ${money(monthlyBudget)}/month, ${priced} months.`,
-    ...(plan.horizonCapped
-      ? [`Horizon asked for ${plan.horizonRequested} months and priced over ${priced}, the fleet's assumed life: beyond it the hardware is bought again and that is not modelled.`]
-      : []),
-    `Prices as of ${feed?.asOf || 'unknown'}. The purchase is charged once, on day one; the monthly is what the fleet costs to run. No resale value is credited at the end, which overstates owning. No cost of capital is modelled, which flatters it.`,
-    `Reproduce: ${shareUrl}`
-  ].join('\n')
+    shareUrl,
+    pricesAsOf,
+    capexAsOf,
+    body: [
+      `| Option | Up front | Per month | Over ${priced} mo | Reachable |`,
+      '|---|---|---|---|---|',
+      ...plan.options.map((o) => `| ${o.label} | ${o.upfront > 0 ? money(o.upfront) : '—'} | ${money(o.monthly)} | ${money(o.totalOverHorizon)} | ${o.cashflowFeasible ? 'yes' : (o.blockedBy === 'capital' ? `needs ${money(o.capitalShort)} capital` : `${money(o.runRateShort)}/mo over`)} |`),
+      '',
+      `Workload: ${workloadSummary}, ${shape.label || shape.id}.`,
+      `Budget: ${money(capitalNow)} capital, ${money(monthlyBudget)}/month, ${priced} months.`,
+      ...(plan.horizonCapped
+        ? [`Horizon asked for ${plan.horizonRequested} months and priced over ${priced}, the fleet's assumed life: beyond it the hardware is bought again and that is not modelled.`]
+        : [])
+    ],
+    caveat: 'The purchase is charged once, on day one; the monthly is what the fleet costs to run. No resale value is credited at the end, which overstates owning. No cost of capital is modelled, which flatters it.'
+  })
 
   const copy = (text, kind) => {
     navigator.clipboard?.writeText(text).then(
@@ -232,7 +242,12 @@ export default function BudgetView({ feed, gpuFeed, orInfo }) {
             <table className="budget-table">
               <thead>
                 <tr>
-                  <th>Option</th><th>Up front</th><th>Per month</th>
+                  <th>Option</th>
+                  {/* The date belongs on the column, because this one column is the
+                      only place on the page where the figures come from constants
+                      rather than a feed. */}
+                  <th>Up front<br /><small className="muted">as of {capexAsOf}</small></th>
+                  <th>Per month<br /><small className="muted">as of {pricesAsOf}</small></th>
                   <th>Over {priced} mo</th><th>Serves</th><th>Reachable?</th>
                 </tr>
               </thead>
@@ -262,6 +277,13 @@ export default function BudgetView({ feed, gpuFeed, orInfo }) {
               fleet costs to run after that — power, space, people and overhead —
               not the purchase divided by an amortisation window. Charging both
               would bill the hardware twice across the horizon.
+            </p>
+            <p className="muted small">
+              The two columns are dated separately because they come from different
+              places. Token and rental prices track a feed. Purchase prices do not:
+              no open feed publishes what a card actually sells for, so they are
+              constants dated {capexAsOf} and nothing here refreshes them. Expect
+              the up-front column to be the stalest number on this page.
             </p>
           </section>
 
@@ -300,18 +322,20 @@ export default function BudgetView({ feed, gpuFeed, orInfo }) {
           <section className="panel bv-share">
             <h3>Send this to whoever approves the spend</h3>
             <p className="muted small">
-              Every link carries the workload, the budget and the as-of date, so the
-              person reading it can reproduce the number rather than take it.
+              All three carry the workload, the budget and both as-of dates, so the
+              person reading it can reproduce the number rather than take it. Two of
+              them used to carry no date at all, and they are the two most likely to
+              be forwarded on their own.
             </p>
             <div className="bv-actions">
-              <button onClick={() => copy(shareUrl, 'link')}>{copied === 'link' ? 'Copied' : 'Copy link'}</button>
-              <button onClick={() => copy(asMarkdown(), 'md')}>{copied === 'md' ? 'Copied' : 'Copy as Markdown'}</button>
-              <button onClick={() => copy(verdict, 'verdict')}>{copied === 'verdict' ? 'Copied' : 'Copy the verdict'}</button>
+              <button onClick={() => copy(share.link, 'link')}>{copied === 'link' ? 'Copied' : 'Copy link'}</button>
+              <button onClick={() => copy(share.markdown, 'md')}>{copied === 'md' ? 'Copied' : 'Copy as Markdown'}</button>
+              <button onClick={() => copy(share.verdict, 'verdict')}>{copied === 'verdict' ? 'Copied' : 'Copy the verdict'}</button>
             </div>
           </section>
 
           <p className="muted small bv-caveat">
-            Prices as of {feed?.asOf || 'unknown'}. Owned hardware is charged once, on
+            {share.dateline} Owned hardware is charged once, on
             day one, and nothing is credited back when it is sold, which overstates
             what owning costs. No cost of capital is modelled, which flatters it.
             Neither is measured, and they partly offset. The horizon stops at the

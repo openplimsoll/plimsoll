@@ -78,14 +78,27 @@ export function applyBudgetEdit(state, patch, shapes = []) {
 // default (RESIDUAL_VALUE, and deliberately so), and a resale cheque in month T is
 // a different cash line from a cheaper month — smearing it across the horizon
 // would reintroduce exactly the amortisation this function exists to undo.
+//
+// THE UP-FRONT FIGURE IS THE ONE NUMBER ON THIS PAGE WITH NO FEED BEHIND IT, so its
+// date is carried out alongside it. Splitting owning into two cash lines also splits
+// its provenance: the monthly is power, space and people, the up front is purchase
+// prices that are dated constants because nothing published tracks them. Whoever
+// prints `upfront` has `upfrontAsOf` in the same object and cannot reach for a
+// different feed's date by accident, which is what happened.
 export function ownCashflow(own) {
   if (!own || !Number.isFinite(own.opexExCapex)) {
     // Loud rather than approximate: a fallback here would quietly reintroduce the
     // second copy of the formula this function exists to delete.
     throw new TypeError('ownCashflow needs a modelEconomics result (opexExCapex is missing)')
   }
+  if (!own.capexAsOf) {
+    // Same refusal, for the same reason. An undated purchase price reaching a page
+    // is how it ends up wearing whatever date is nearest.
+    throw new TypeError('ownCashflow needs a dated capex (capexAsOf is missing)')
+  }
   return {
     upfront: own.capex,
+    upfrontAsOf: own.capexAsOf,
     monthly: own.opexExCapex,
     // Carried through so the caller can cap the horizon at it — see budgetPlan.
     assetLifeMonths: own.amortMonths ?? null
@@ -292,4 +305,60 @@ export function budgetVerdict(plan, fmt = (n) => `$${Math.round(n).toLocaleStrin
   }
 
   return parts.join(' ')
+}
+
+// WHAT LEAVES THE PAGE, AND WHAT IT HAS TO CARRY WITH IT.
+//
+// The share panel hands over three artefacts under one promise — "every link
+// carries the workload, the budget and the as-of date" — and two of them carried no
+// date at all. `Copy link` emitted a bare URL; `Copy the verdict` emitted a sentence
+// of dollar figures with no model, no date and no way back to the page. Those are
+// precisely the two a spend approver forwards.
+//
+// A shared artefact is the most decontextualised form an estimate takes: the reader
+// has the figure without the page, the caveats, or anyone to ask. So the as-of dates
+// travel with it or the artefact is worse than nothing — a confident number with no
+// way to check it (docs/architecture.md §6, .github/REVIEW.md §7).
+//
+// TWO DATES, BECAUSE THERE ARE TWO SOURCES AND NEITHER STANDS IN FOR THE OTHER.
+// Token prices come from a feed that moves. Purchase prices are dated constants, as
+// hwdata.js says in as many words, because no open feed publishes street prices for
+// GPUs — and the "up front" column is built entirely from them. Stamping that column
+// with the model-price feed's date is not a rounding of the truth, it is a claim
+// about the capex that is false by several months.
+//
+// Assembled here rather than in the view because three buttons emitting three
+// strings is three chances to leave one undated, and only the first was ever
+// noticed. One function, one test, three artefacts.
+export function budgetDateline(pricesAsOf, capexAsOf) {
+  return `Token prices as of ${pricesAsOf || 'unknown'}; hardware purchase prices as of ` +
+    `${capexAsOf || 'unknown'}, a dated constant rather than a live feed.`
+}
+
+export function budgetArtefacts({
+  modelLabel, verdict, body = [], shareUrl, pricesAsOf, capexAsOf, caveat = ''
+}) {
+  const dateline = budgetDateline(pricesAsOf, capexAsOf)
+  const reproduce = `Reproduce: ${shareUrl}`
+  return {
+    dateline,
+    // Still a link, now one that says when the numbers behind it were true. On its
+    // own a URL reproduces today's feed, which is a different claim from the figure
+    // the sender was looking at.
+    link: `${shareUrl}\n${dateline}`,
+    // The sentence somebody pastes into a thread, which is where this page's output
+    // actually ends up. It names the model for the same reason it carries the dates:
+    // out of context it was three dollar figures about nothing in particular.
+    verdict: [`${modelLabel}: ${verdict}`, dateline, reproduce].join('\n'),
+    markdown: [
+      `## Can we afford to serve ${modelLabel}?`,
+      '',
+      verdict,
+      '',
+      ...body,
+      '',
+      caveat ? `${dateline} ${caveat}` : dateline,
+      reproduce
+    ].join('\n')
+  }
 }

@@ -11,9 +11,9 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
-import { budgetPlan, crossovers, cumulative, budgetVerdict, applyBudgetEdit, ownCashflow } from '../client/src/budget.js'
+import { budgetPlan, crossovers, cumulative, budgetVerdict, applyBudgetEdit, ownCashflow, budgetArtefacts, budgetDateline } from '../client/src/budget.js'
 import { WORKLOAD_SHAPES } from '../client/src/hwcalc.js'
-import { pricedGpus, pricedModels } from '../client/src/hwdata.js'
+import { pricedGpus, pricedModels, CAPEX_AS_OF } from '../client/src/hwdata.js'
 import { calculateEstimate } from '../client/src/estimate.js'
 import { ESTIMATE_DEFAULTS, decodeEstimateSearch, encodeEstimateSearch } from '../client/src/urlState.js'
 
@@ -49,6 +49,10 @@ const OWN_ECONOMICS = (() => {
   const overhead = baseOpex * 0.15
   return {
     capex,
+    // Carried because modelEconomics carries it: the purchase price has no feed, so
+    // its date travels on the same object as the figure. A fixture without it is not
+    // the shape the engine returns, and ownCashflow refuses it.
+    capexAsOf: CAPEX_AS_OF,
     amortMonths: 36,
     breakdown: { compute, power, space, personnel, overhead },
     selfHostMonthly: baseOpex + overhead,
@@ -327,6 +331,81 @@ describe('budget planning', () => {
     assert.equal(uncapped.horizonMonths, 240)
     assert.equal(uncapped.horizonCapped, false)
     assert.equal(uncapped.assetLifeMonths, null)
+  })
+
+  test('the up-front figure is dated by the constants it is built from, not by the price feed', () => {
+    // The page's only date used to be the LiteLLM model-price feed's, and its
+    // headline "up front" number is built entirely from the GPU purchase-price
+    // constants — which hwdata.js says in as many words must not be presented as
+    // live. So the page published a figure dated 2026-07 under a December date.
+    const gpuFeed = J('server/paper-gpu-prices.json')
+    const feed = J('server/paper-prices.json')
+    const gpu = pricedGpus(gpuFeed).find((g) => g.id === 'h100')
+    const model = pricedModels(feed).find((m) => m.id === 'llama-70b')
+    const { own } = calculateEstimate({
+      model, gpu, precision: 'fp8', shape: WORKLOAD_SHAPES[0],
+      inputMode: 'requests', dailyRequests: 200000, avgIn: 2000, avgOut: 500,
+      peakiness: 2.5, cacheHitPct: 0, batchPct: 0, sovereign: false
+    })
+    const cash = ownCashflow(own)
+
+    // The label and the number come off ONE object, which is the rule the whole
+    // repository turns on: read them off two and they eventually disagree.
+    assert.equal(cash.upfront, own.capex)
+    assert.equal(cash.upfrontAsOf, own.capexAsOf)
+    assert.equal(cash.upfrontAsOf, CAPEX_AS_OF)
+
+    // And they are genuinely different dates, which is the only reason any of this
+    // matters. If these ever coincide the test still holds, but the risk is gone.
+    assert.notEqual(CAPEX_AS_OF, feed.asOf)
+    assert.notEqual(CAPEX_AS_OF, gpuFeed.asOf)
+
+    // BOTH FEED SHAPES, because the budget page runs on the browser one: an array
+    // the server has already priced. That path returned the catalogue untouched,
+    // and it is the path that silently lost the live rental price for months.
+    for (const shape of [gpuFeed, { gpus: pricedGpus(gpuFeed) }, null, {}]) {
+      const h = pricedGpus(shape).find((g) => g.id === 'h100')
+      assert.equal(h.capexAsOf, CAPEX_AS_OF, 'a GPU must carry the date of its purchase price')
+    }
+
+    // An undated purchase price is refused rather than published under whichever
+    // date happens to be in scope — which is exactly how this defect arose.
+    assert.throws(() => ownCashflow({ ...own, capexAsOf: undefined }), /capexAsOf/)
+  })
+
+  test('every artefact the share panel hands over carries both dates', () => {
+    const shareUrl = 'https://plimsoll.example/?model=llama-70b&cap=0&mo=12000'
+    const art = budgetArtefacts({
+      modelLabel: 'Llama 3.3 70B',
+      verdict: 'Neocloud API is the best fit: $0 up front and $3,960 a month.',
+      body: ['| Option | Up front |', '|---|---|', '| Own the GPUs | $74,000 |'],
+      shareUrl,
+      pricesAsOf: '2026-12-13',
+      capexAsOf: CAPEX_AS_OF
+    })
+
+    // The panel promises a date above three buttons. Two of them emitted none: a
+    // bare URL, and a sentence of dollar figures. Those are the two a spend
+    // approver forwards, which is where a number travels furthest from its caveats.
+    for (const name of ['link', 'markdown', 'verdict']) {
+      assert.match(art[name], /2026-12-13/, `${name} must say when the token prices were true`)
+      assert.match(art[name], /2026-07/, `${name} must say when the purchase prices were true`)
+    }
+
+    // One date over both would have been the quicker fix and the wrong one: it
+    // would date a 2026-07 purchase price to December.
+    assert.doesNotMatch(budgetDateline('2026-12-13', CAPEX_AS_OF), /purchase prices as of 2026-12-13/)
+    // Nothing is invented when a date is genuinely absent.
+    assert.match(budgetDateline(null, null), /unknown[\s\S]*unknown/)
+
+    // Copy link is still a link: the URL is the first line and survives a paste
+    // into anything that autolinks.
+    assert.equal(art.link.split('\n')[0], shareUrl)
+    // The verdict names its model and links back, because on its own it was three
+    // dollar figures about nothing in particular.
+    assert.match(art.verdict, /Llama 3\.3 70B/)
+    assert.ok(art.verdict.includes(shareUrl), 'the verdict must carry a way back to the page')
+    assert.ok(art.markdown.includes('| Own the GPUs | $74,000 |'), 'the table still travels')
   })
 
   test('a zero or nonsense horizon does not produce Infinity or NaN', () => {
