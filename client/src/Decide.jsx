@@ -234,6 +234,12 @@ export default function Decide({ onNavigate, feed, gpuFeed, history, orInfo }) {
     <>
       <Thesis model={model} d={decomp} />
 
+      {/* inputMode and peakTokPerMin are what let the headline sentence describe the
+          mode it is actually in. Omit them and Answer's peak branch is unreachable
+          from the running app — inputMode arrives undefined, the requests phrasing
+          is taken, and a peak-mode page states a workload it is not costing. Both
+          come out of `calculation` above, the same values the verdict line is
+          computed from, so the sentence and the verdict cannot disagree. */}
       <Answer
         model={model} models={models} e={e} mode={mode}
         economicWinner={economicWinner} sovereign={sovereign}
@@ -241,6 +247,7 @@ export default function Decide({ onNavigate, feed, gpuFeed, history, orInfo }) {
         avgIn={avgIn} setAvgIn={setAvgIn} avgOut={avgOut} setAvgOut={setAvgOut}
         peakiness={peakiness} setPeakiness={setPeakiness}
         modelId={modelId} setModelId={setModelId}
+        inputMode={inputMode} peakTokPerMin={peakTokPerMin}
         dutyPct={dutyPct} monthlyTokens={monthlyTokens}
       />
 

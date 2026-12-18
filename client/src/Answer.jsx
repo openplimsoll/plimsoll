@@ -11,12 +11,22 @@ import { TRAFFIC_SHAPES } from './hwcalc.js'
 //
 // The 20-second contract: verdict, both figures, and the one-line reason, above
 // the fold, with nothing to fill in first.
+//
+// THE SENTENCE STATES THE WORKLOAD BEING PRICED, NOT A WORKLOAD. In peak mode the
+// fleet and the bill come from peakTokPerMin and dutyPct; dailyRequests and the
+// traffic shape feed nothing, and editing them moves no figure. Opening "At N
+// requests a day" there asserted a workload the page was not costing — 15.0B
+// tokens/month stated directly above its own verdict line reading 216.0M, a 69x
+// contradiction inside one block, and the recipient of a shared peak link had no
+// way to tell which half was the estimate.
 
 export default function Answer({
   model, models, e, mode, economicWinner, sovereign,
   dailyRequests, setDailyRequests, avgIn, setAvgIn, avgOut, setAvgOut,
-  peakiness, setPeakiness, modelId, setModelId, dutyPct, monthlyTokens
+  peakiness, setPeakiness, modelId, setModelId, inputMode, peakTokPerMin,
+  dutyPct, monthlyTokens
 }) {
+  const byRequests = inputMode !== 'peak'
   const rent = e.apiMonthly
   const own = e.selfHostMonthly
   const winner = sovereign ? 'self' : economicWinner
@@ -28,16 +38,30 @@ export default function Answer({
     <section className="answer">
       <p className="answer-sentence">
         At{' '}
-        <InlineNum value={dailyRequests} onChange={setDailyRequests} step={10000} width="7.5ch" />{' '}
-        requests a day of{' '}
+        {byRequests ? (
+          <>
+            <InlineNum value={dailyRequests} onChange={setDailyRequests} step={10000} width="7.5ch" />{' '}
+            requests a day of{' '}
+          </>
+        ) : (
+          <>
+            a peak of <b>{compact(peakTokPerMin)}</b> tokens a minute,{' '}
+            <b>{dutyPct.toFixed(0)}%</b> duty, of{' '}
+          </>
+        )}
         <InlineNum value={avgIn} onChange={setAvgIn} step={100} width="5ch" /> in /{' '}
         <InlineNum value={avgOut} onChange={setAvgOut} step={50} width="4.5ch" /> out,{' '}
-        <InlineSelect
-          value={String(peakiness)}
-          onChange={(v) => setPeakiness(+v)}
-          options={TRAFFIC_SHAPES.map((s) => ({ id: String(s.id), label: s.label.toLowerCase() }))}
-        />
-        , serving{' '}
+        {byRequests ? (
+          <>
+            <InlineSelect
+              value={String(peakiness)}
+              onChange={(v) => setPeakiness(+v)}
+              options={TRAFFIC_SHAPES.map((s) => ({ id: String(s.id), label: s.label.toLowerCase() }))}
+            />
+            ,{' '}
+          </>
+        ) : null}
+        serving{' '}
         <InlineSelect
           value={modelId}
           onChange={setModelId}
