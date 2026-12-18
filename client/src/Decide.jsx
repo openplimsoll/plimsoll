@@ -199,15 +199,28 @@ export default function Decide({ onNavigate, feed, gpuFeed, history, orInfo }) {
     return terms.sort((x, y) => y.pct - x.pct)[0]
   }, [e])
 
+  // The multiple is quoted against the neocloud bill, and modelEconomics returns
+  // Infinity for it whenever that bill is zero — which is not bad input, because
+  // "what does idle cost?" is a question this page is meant to answer. It is only
+  // a bug when the sentence formats it: toFixed() on Infinity is the literal
+  // string, and the most-read line on the site read "about Infinity× the
+  // neocloud bill". A multiple that does not exist is a state to describe.
+  const hasRatio = isFinite(ratio)
+  const noTokensLine = `this workload serves no billable tokens, so the neocloud bill is ${money(e.apiMonthly)} and there is no multiple to quote`
+
   let verdict, cls, reason
   if (sovereign) {
     verdict = 'Self-host — it’s required'
     cls = 'v-sov'
-    reason = `Your data can’t leave your infrastructure, so a neocloud API is off the table. Expect to pay roughly ${ratio.toFixed(0)}× what the same model costs on a neocloud — that gap is the price of control.`
+    reason = hasRatio
+      ? `Your data can’t leave your infrastructure, so a neocloud API is off the table. Expect to pay roughly ${ratio.toFixed(0)}× what the same model costs on a neocloud — that gap is the price of control.`
+      : `Your data can’t leave your infrastructure, so a neocloud API is off the table. At ${compact(peakTokPerMin)}/min peak and ${dutyPct}% duty, ${noTokensLine} — but the fleet is still ${money(e.selfHostMonthly)}/mo, paid whether or not it serves anything.`
   } else if (economicWinner === 'api') {
     verdict = 'Use a neocloud API'
     cls = 'v-api'
-    reason = `At ${compact(peakTokPerMin)}/min peak and ${dutyPct}% duty, self-host (${mode === 'own' ? 'owned' : 'rented'} — the cheaper basis) would still cost about ${ratio.toFixed(1)}× the neocloud bill. Self-host is a fixed cost sized for peak; you’re idle ${100 - dutyPct}% of the time, so pay-per-token wins.`
+    reason = hasRatio
+      ? `At ${compact(peakTokPerMin)}/min peak and ${dutyPct}% duty, self-host (${mode === 'own' ? 'owned' : 'rented'} — the cheaper basis) would still cost about ${ratio.toFixed(1)}× the neocloud bill. Self-host is a fixed cost sized for peak; you’re idle ${100 - dutyPct}% of the time, so pay-per-token wins.`
+      : `At ${compact(peakTokPerMin)}/min peak and ${dutyPct}% duty, ${noTokensLine}. Self-host is a fixed cost sized for peak — ${money(e.selfHostMonthly)}/mo buys the fleet whether or not it serves anything — so pay-per-token wins by default.`
   } else {
     verdict = `Self-host it — ${mode === 'own' ? 'own' : 'rent'} the GPUs`
     cls = 'v-self'

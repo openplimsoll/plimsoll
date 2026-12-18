@@ -16,7 +16,10 @@ import React from 'react'
 // Sometimes that is exactly what a regulator demands. Often it is an unexamined
 // default. This panel prices it so the choice is deliberate either way.
 
-const per1M = (v) => (v == null ? '—' : v >= 100 ? '$' + Math.round(v) : '$' + v.toFixed(v < 1 ? 3 : 2))
+// null is not the only absent value: the sovereign $/1M handed in here is
+// Infinity whenever the fleet serves no tokens, and `v >= 100` happily accepted
+// it and printed '$Infinity'. Absent is absent however it arrives.
+const per1M = (v) => (v == null || !isFinite(v) ? '—' : v >= 100 ? '$' + Math.round(v) : '$' + v.toFixed(v < 1 ? 3 : 2))
 
 // Data-control options, cheapest first. `cost` is expressed relative to the
 // standard per-token price, because that is the number people already know.

@@ -97,6 +97,15 @@ export default function TieLine({ model, gpuFeed, baseOpts, peakTokPerMin, dutyP
 
     const best = levers.reduce((a, l) => (a && a.e.ratio <= l.e.ratio ? a : l), null)
 
+    // Every number on this panel is a multiple of the neocloud bill, and that
+    // bill is zero whenever the workload serves no tokens — modelEconomics
+    // returns Infinity for the ratio there on purpose. The baseline check above
+    // catches the common case, but a counterfactual is just as capable of
+    // producing one, and a single 'Infinity×' printed beside real multiples is
+    // worse than showing nothing. The comparison is meaningless unless all of
+    // them exist.
+    if (![b, all, ...levers.map((l) => l.e)].every((x) => isFinite(x.ratio))) return null
+
     return { base: b, levers, all, best }
   }, [model, gpuFeed, baseOpts, peakTokPerMin, dutyPct, h100, b200, servingPrecision])
 

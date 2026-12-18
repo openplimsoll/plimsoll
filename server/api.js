@@ -7,6 +7,9 @@ import { frontierModels } from '../client/src/pricing.js'
 import { getGpuPrices } from './gpuprices.js'
 import { pricedGpus, CAPEX_AS_OF, QUALITY_BASIS } from '../client/src/hwdata.js'
 import { SOURCE_LAYERS, KNOWN_GAPS, CREDITS, CONFIDENCE_META } from '../client/src/sources.js'
+// Same formatter the UI and the OG card use, so a dollar figure quoted in prose
+// here reads identically to the one on the page it describes.
+import { money } from '../client/src/calc.js'
 import { crossCheck, jurisdictions, freshness, servingPrecisionMap, disclosureSummary } from './openrouter.js'
 
 const BASE = {
@@ -270,15 +273,33 @@ export function computeDecision(q, feed, gpuFeed, orSnap, { validate = true } = 
   // A derived duty cycle is rarely round, and the prose used the raw value:
   // "at 33.333333333333336% duty" in a sentence meant to be read aloud.
   const dutyText = round(dutyPct)
+  // The multiple is quoted AGAINST the neocloud bill, so it only exists when
+  // there is one. modelEconomics returns Infinity for `ratio` when apiMonthly is
+  // 0, and that is not bad input — `peakTokPerMin=0` ("what does idle cost?") is
+  // a question this endpoint answers on purpose, see resolveWorkload above. It
+  // became a bug only here, where toFixed() renders Infinity as the literal
+  // string: four in-range parameter sets answered HTTP 200 with "~Infinity× the
+  // neocloud bill" while `selfHost.per1MUSD` beside it was correctly null,
+  // because round() already treats a non-finite figure as absent. The prose now
+  // gets the same treatment: state the fixed cost, do not quote a missing ratio.
+  const hasNeocloudBill = e.apiMonthly > 0
+  const noBillClause = 'this workload serves no billable tokens, so there is no neocloud bill to compare against and no multiple to quote'
   if (sovereign) {
     verdict = 'self-host-required'
-    recommendation = `Data must stay in-house, so a neocloud API is off the table. Self-host (${basis}) at roughly ${e.ratio.toFixed(1)}× the neocloud cost — the price of control.`
+    recommendation = hasNeocloudBill
+      ? `Data must stay in-house, so a neocloud API is off the table. Self-host (${basis}) at roughly ${e.ratio.toFixed(1)}× the neocloud cost — the price of control.`
+      : `Data must stay in-house, so a neocloud API is off the table. At ${dutyText}% duty ${noBillClause}. Self-host (${basis}) is a fixed ${money(e.selfHostMonthly)}/mo, paid whether or not it serves anything.`
   } else if (e.winsSelfHost) {
     verdict = 'self-host'
+    // Unguarded on purpose: winsSelfHost is `selfHostMonthly < apiMonthly`, and
+    // selfHostMonthly is never below the personnel line, so reaching here means
+    // apiMonthly > selfHostMonthly > 0 and the inverse ratio is finite.
     recommendation = `Self-host (${basis} the GPUs) — at ${dutyText}% duty its fixed cost beats pay-per-token; neocloud would cost ~${(1 / e.ratio).toFixed(1)}× more.`
   } else {
     verdict = 'neocloud'
-    recommendation = `Use a neocloud API — self-host (${basis}, the cheaper basis) would still cost ~${e.ratio.toFixed(1)}× the neocloud bill at ${dutyText}% duty.`
+    recommendation = hasNeocloudBill
+      ? `Use a neocloud API — self-host (${basis}, the cheaper basis) would still cost ~${e.ratio.toFixed(1)}× the neocloud bill at ${dutyText}% duty.`
+      : `Use a neocloud API — at ${dutyText}% duty ${noBillClause}. Self-host (${basis}, the cheaper basis) is a fixed ${money(e.selfHostMonthly)}/mo whether or not it serves anything.`
   }
 
   // What the SAME workload would cost on a frontier closed API — the baseline a

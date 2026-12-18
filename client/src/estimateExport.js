@@ -21,8 +21,19 @@ export function buildEstimateExportData({
 
   const asOf = feed?.asOf || 'unknown'
   const selfMonthlyText = money(e.selfHostMonthly)
-  const selfPer1MText = `$${e.selfHostPer1M.toFixed(2)}`
+  // money() returns '—' for a non-finite figure, which is the whole point here:
+  // modelEconomics returns Infinity for selfHostPer1M whenever the workload
+  // serves no tokens, and this file formats the one surface that travels away
+  // from the caveat panel. It printed '$Infinity/1M' into the clipboard.
+  const selfPer1MText = money(e.selfHostPer1M)
   const apiMonthlyText = money(e.apiMonthly)
+  // Deliberately unguarded, unlike the line above. apiPricing computes
+  // effectivePer1M as `monthlyTokens > 0 ? monthly / (monthlyTokens / 1e6) : 0`
+  // (hwcalc.js:418, :438), so the zero-volume case this file exists to fix
+  // returns a finite 0 here and prints '$0.000' — which is the true price of
+  // zero tokens. A guard would have been unreachable, and an unreachable guard
+  // is a claim of safety no test can check. Not money(): the neocloud price
+  // needs its third decimal, which money() drops above $1.
   const apiPer1MText = `$${e.apiPer1M.toFixed(3)}`
 
   const breakEvenDutyText = e.breakEvenDuty > 1 ? 'never' : `${(e.breakEvenDuty * 100).toFixed(0)}% duty`
@@ -30,7 +41,12 @@ export function buildEstimateExportData({
     ? ` (~${compact(e.breakEvenTokensPerDay)} tokens/day)`
     : e.breakEvenExceedsCapacity ? ' (no volume this fleet can serve reaches it)' : ''
 
-  const ratio = e.selfHostMonthly > 0 && e.apiMonthly > 0
+  // A multiple is always quoted against the neocloud bill, so it only exists
+  // when there is one. At zero volume there is not — and a missing ratio is not
+  // parity. Carrying the distinction out of here is what stops the verdict
+  // falling through to "cost parity" between a four-figure fleet and $0.
+  const hasNeocloudBill = e.apiMonthly > 0
+  const ratio = e.selfHostMonthly > 0 && hasNeocloudBill
     ? (selfBeatsApi ? e.apiMonthly / e.selfHostMonthly : e.selfHostMonthly / e.apiMonthly)
     : null
 
@@ -51,6 +67,7 @@ export function buildEstimateExportData({
     breakEvenDutyText,
     breakEvenVolumeSuffix,
     ratio,
+    hasNeocloudBill,
     asOf,
     precision,
     precisionBasis,
@@ -79,6 +96,10 @@ export function estimateMarkdown(ctx) {
   let verdictLine
   if (d.sovereign) {
     verdictLine = `**Verdict:** self-host required by data residency (${d.mode}: ${d.selfMonthlyText}/mo).`
+  } else if (!d.hasNeocloudBill) {
+    // Its own branch, because the alternative is the `else` below asserting
+    // parity between a fleet that costs money and an API bill of nothing.
+    verdictLine = `**Verdict:** this workload serves no billable tokens, so there is no neocloud bill to compare against and no multiple to quote. Self-host (${d.mode}) is a fixed ${d.selfMonthlyText}/mo whether or not it serves anything.`
   } else if (d.ratio && d.ratio > 1.005) {
     const cheaperSide = d.selfBeatsApi ? `self-host (${d.mode})` : 'neocloud'
     verdictLine = `**Verdict:** ${cheaperSide}, ${d.ratio.toFixed(2)}× cheaper at this volume.`

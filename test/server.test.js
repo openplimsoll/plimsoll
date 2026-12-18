@@ -373,6 +373,39 @@ describe('/api/decide refuses inputs it does not understand', () => {
     assert.doesNotMatch(body.recommendation, /NaN|Infinity/)
   })
 
+  // The non-numeric path above was closed with a 400. The in-range zero path could
+  // not be: resolveWorkload states that `peakTokPerMin=0` ("what does idle cost?")
+  // is a question this endpoint must answer. So it answers 200 — and used to answer
+  // it with "~Infinity× the neocloud bill" beside a correctly-null per1MUSD. Every
+  // parameter set below is inside the published bounds and reproduced it.
+  for (const qs of [
+    'model=llama-70b&dutyPct=0',
+    'model=llama-70b&peakTokPerMin=0',
+    'model=llama-70b&dailyRequests=0',
+    'model=llama-70b&dailyRequests=200000&avgTokensIn=0&avgTokensOut=0',
+    // The sovereign branch quotes its own multiple on a separate line, which is
+    // how it survived the first pass over this sentence.
+    'model=llama-70b&dutyPct=0&sovereign=true'
+  ]) {
+    test(`a zero-volume workload is answered without a multiple: ?${qs}`, async () => {
+      const res = await decide(qs)
+      assert.equal(res.status, 200, 'zero volume is a question, not bad input')
+      const body = await res.json()
+      assert.doesNotMatch(body.recommendation, /NaN|Infinity/)
+      assert.equal(body.neocloud.monthlyUSD, 0, 'precondition: there is no neocloud bill')
+      assert.match(body.recommendation, /no billable tokens/)
+      // The fixed cost is the whole answer at zero volume, so the sentence that
+      // withholds the ratio still has to carry it.
+      assert.ok(body.selfHost.monthlyUSD > 0)
+      const quoted = body.recommendation.match(/fixed \$([\d,.]+)\/mo/)
+      assert.ok(quoted, `recommendation should name the fixed monthly cost: ${body.recommendation}`)
+      // Within a dollar, not exact: the prose rounds for reading and the payload
+      // rounds to cents. The point is that the sentence quotes the figure beside
+      // it rather than a number of its own.
+      assert.ok(Math.abs(Number(quoted[1].replace(/,/g, '')) - body.selfHost.monthlyUSD) < 1)
+    })
+  }
+
   test('break-even duty is readable against the duty input without a unit trap', async () => {
     // The input matters. This used to ask llama-8b at 50M tok/min, where the
     // crossover lies beyond what the fleet can serve and the API correctly answers
