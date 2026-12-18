@@ -70,7 +70,13 @@ const SKIP = new Set(['node_modules', 'dist', '.git'])
 // the retracted phrases on purpose.
 const EXEMPT = new Set([
   'test/paper-consistency.test.js',
-  'docs/review-actions.md'
+  'docs/review-actions.md',
+  // Same rationale, and it only became necessary when this scan grew to cover
+  // test/: chain-copy.test.js asserts the Chain tab is free of these phrasings, so
+  // it has to name them — once in its header to explain the escape it was written
+  // for, and once as the fixture it matches against. A file whose job is to prove a
+  // phrase is absent cannot itself be read as the phrase surviving.
+  'test/chain-copy.test.js'
 ])
 
 // The paper used to sit in EXEMPT too, on the rationale that it records its own
