@@ -104,7 +104,7 @@ them set. `.env.example` documents each one and where to get it.
 | `PUBLIC_URL` | dynamic share previews behind a proxy | uses the request host and forwarded protocol |
 | `SUBSCRIBE_WEBHOOK_URL` | `POST /api/subscribe` | returns 503 rather than accepting an address it would then drop |
 | `SUBSCRIBE_WEBHOOK_AUTH` | same, if your endpoint needs auth | sent unauthenticated |
-| `OPENROUTER_API_KEY` | `npm run refresh:openrouter` | throughput and latency come back null |
+| `OPENROUTER_API_KEY` | `npm run refresh:openrouter` | throughput and latency come back null, and the refresh refuses to write |
 | `VAST_API_KEY` | `npm run bench:cloud -- --yes` | **cannot rent anything** |
 | `HF_TOKEN` | gated weights while benchmarking | public models only |
 | `GITHUB_TOKEN` | `npm run refresh:history` | 60 req/hr anonymous limit |
