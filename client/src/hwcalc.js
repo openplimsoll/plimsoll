@@ -2,7 +2,7 @@
 // opex, tokens/min capacity, self-host $/1M, and break-even vs that model's API
 // price. Everything here is a pure function of hwdata.js inputs + the settings.
 
-import { GPUS, PRECISIONS, kvArchFor } from './hwdata.js'
+import { GPUS, PRECISIONS, kvArchFor, CAPEX_AS_OF } from './hwdata.js'
 import { throughputFor } from './throughput.js'
 
 const HOURS_MO = 720
@@ -594,6 +594,11 @@ export function modelEconomics(model, gpu, precision, opts) {
       : null
   // Kept so the UI can explain WHY there is no break-even rather than just omitting it.
   const breakEvenExceedsCapacity = breakEvenTokensPerDay === null && isFinite(rawBreakEvenTokensPerDay)
+  // What the fleet costs to RUN, with the amortised purchase and the overhead
+  // charged on it taken back out. Returned as well as used: the budget page needs
+  // exactly this number to charge capex once, and a second surface re-deriving it
+  // from `breakdown` by an algebraically identical formula is how two surfaces
+  // silently drift apart.
   const opexExCapex = selfHostMonthly - (mode === 'own' ? breakdown.compute + breakdown.compute * (overheadPct / 100) : 0)
   const monthlySaving = apiMonthly - opexExCapex
   // Same defect class as breakEvenTokensPerDay: a payback longer than the
@@ -605,11 +610,25 @@ export function modelEconomics(model, gpu, precision, opts) {
 
   return {
     vram, numGpus, usableGpus, floorVram, capacityTokMin, capex,
+    // The date of the purchase prices this capex is built from, returned beside the
+    // figure rather than left for a surface to look up. Every other price here has a
+    // feed; capex has none, so hwdata.js says in as many words that it must not be
+    // presented as live — and a surface holding a dated capex and no date reaches
+    // for whichever date is in scope, which on the budget page was the LiteLLM
+    // model-price feed's. A label and the number it labels have to come off the same
+    // object (docs/architecture.md §3). It falls back to the catalogue's own date
+    // only because that catalogue is where an undated `gpu.capex` came from too.
+    capexAsOf: gpu.capexAsOf || CAPEX_AS_OF,
     residual, residualPct: mode === 'own' ? clamp01(residualPct) : 0,
     vramDetail: vramBreakdown(model, precision, serving),
     workFactor,            // decode-equivalent work per billable token
     prefixReuse, ctxTokens, concurrency,
     selfHostMonthly, apiMonthly, monthlyTokens, fleetUtil, breakdown,
+    opexExCapex,           // selfHostMonthly with the amortised purchase removed
+    // The window the purchase is written down over, and therefore the span this
+    // fleet is assumed to last. A horizon longer than it is a horizon in which the
+    // hardware has to be bought again, which nothing here models.
+    amortMonths,
     selfHostPer1M, apiPer1M,
     api,                    // full API-side detail: list vs effective, cache, batch
     breakEvenDuty,          // duty (0..1); if >1, self-host never wins even at 100% duty

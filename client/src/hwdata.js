@@ -72,14 +72,21 @@ export function pricedGpus(gpuFeed, { tier = 'median' } = {}) {
   //
   // A provenance claim the figures do not honour is the worst defect this project
   // can carry, and it was invisible: both paths produce a plausible price.
-  if (Array.isArray(gpuFeed?.gpus)) return gpuFeed.gpus
+  // `capex` is stamped on BOTH paths and on every branch, because `rentHr` has a
+  // feed and `capex` does not: whichever shape arrives, the purchase price in it is
+  // the catalogue constant above. Carrying its date on the same object as the
+  // number is what stops a surface reaching for the nearest date it can see —
+  // which is how a 2026-07 purchase price came to be published under the
+  // model-price feed's today on the budget page. A feed that one day supplies its
+  // own capex date wins, hence the spread order on the array path.
+  if (Array.isArray(gpuFeed?.gpus)) return gpuFeed.gpus.map((g) => ({ capexAsOf: CAPEX_AS_OF, ...g }))
 
   return GPUS.map((g) => {
     const live = gpuFeed?.gpus?.[g.id]
     if (live && live[tier] > 0) {
-      return { ...g, rentHr: live[tier], rentSource: 'live', rentSpread: live, rentAsOf: gpuFeed.asOf }
+      return { ...g, capexAsOf: CAPEX_AS_OF, rentHr: live[tier], rentSource: 'live', rentSpread: live, rentAsOf: gpuFeed.asOf }
     }
-    return { ...g, rentSource: 'constant', rentSpread: null, rentAsOf: CAPEX_AS_OF }
+    return { ...g, capexAsOf: CAPEX_AS_OF, rentSource: 'constant', rentSpread: null, rentAsOf: CAPEX_AS_OF }
   })
 }
 
