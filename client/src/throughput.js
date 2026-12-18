@@ -108,11 +108,12 @@ export const PRECISION_SPEEDUP = { fp16: 1.0, fp8: 2.0, int4: 3.0 }
 //
 // Eight GPUs do not deliver eight times the tokens. They deliver roughly what
 // one would, because tensor-parallel decode pays communication on every layer
-// and that cost cancels the added bandwidth. TENSOR PARALLELISM BUYS CAPACITY,
-// NOT SPEED — at the fleet level. Narrowed after reading Kiely, Inference
-// Engineering (2026) p144-145: tensor parallelism DOES make per-user decode faster,
-// because the weight read is shared across GPUs and decode is bandwidth-bound. What
-// this constant asserts is the weaker, fleet-level claim: AGGREGATE tokens/sec do not
+// and that cost cancels the added bandwidth. AGGREGATE THROUGHPUT SCALES FAR LESS
+// THAN GPU COUNT — this comment used to shout the slogan §6 withdrew instead, and
+// the capitals walked it past a case-sensitive scan. Narrowed after reading Kiely,
+// Inference Engineering (2026) p144-145: tensor parallelism DOES make per-user decode
+// faster, because the weight read is shared across GPUs and decode is bandwidth-bound.
+// What this constant asserts is the weaker, fleet-level claim: AGGREGATE tokens/sec do not
 // scale with tensor-parallel degree, which that text attributes to expert parallelism
 // instead (p143). It remains an assumption, not a measurement — scripts/benchmark-tp.mjs
 // is the experiment that would settle it.
