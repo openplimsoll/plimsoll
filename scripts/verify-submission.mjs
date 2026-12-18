@@ -59,8 +59,26 @@ const blockers = []
 
 // Independence is the whole point: the same person on the same machine has not
 // verified anything, they have repeated themselves.
-if (a.data.submitter?.name && a.data.submitter.name === b.data.submitter?.name) {
+//
+// A missing name is not evidence of independence, it is absence of evidence either
+// way, and this guard used to read it as the first. Both conditions that produce an
+// unnamed pair have already happened here: BENCH_SUBMITTER never reached the box, so
+// every cloud run returned `unattributed` (docs/measurement-log.md), and
+// result-recovery globbed `*.json` and handed back a committed measurement as a fresh
+// one (REVIEW.md §8). That incident produces exactly this pair, and this script would
+// have called it a reproduction.
+if (!a.data.submitter?.name || !b.data.submitter?.name) {
+  blockers.push('both files must name a submitter — verification is attributable by design, and two unnamed runs cannot be shown to be independent')
+} else if (a.data.submitter.name === b.data.submitter.name) {
   blockers.push(`both runs were submitted by "${a.data.submitter.name}" — verification must be independent`)
+}
+
+// Nothing else here compares the two files themselves, so a copy walks straight
+// through every check above by agreeing with itself perfectly.
+if (a.path === b.path) {
+  blockers.push('both arguments name the same file — a measurement cannot reproduce itself')
+} else if (JSON.stringify(a.data.rows) === JSON.stringify(b.data.rows)) {
+  blockers.push('the two files carry identical row arrays — that is a copy of one run, not a second one')
 }
 
 // Comparing different configurations would make the flag meaningless.
@@ -84,7 +102,17 @@ if (!sameGpu) {
 
 const ra = rowsOf(a.data), rb = rowsOf(b.data)
 const shared = Object.keys(ra).filter((k) => k in rb)
-if (!shared.length) blockers.push('no operating points in common — the two sweeps cannot be compared')
+if (!shared.length) {
+  blockers.push('no operating points in common — the two sweeps cannot be compared')
+} else if (!sameGpu && shared.length < 2) {
+  // Across different cards each curve is divided by its own value at the lowest
+  // shared point (see below), so that point is ×1.00 on both sides whatever was
+  // measured there. With only one shared point the sweeps share nothing but their
+  // normalisation, the difference is 0.0% by construction, and this script used to
+  // print VERIFIED — the ratio-is-1.00-by-construction bug, in the code that awards
+  // the project's strongest grade.
+  blockers.push('only one operating point in common, and on different GPUs it is the normalisation point — the two sweeps share nothing but their baseline, where agreement is 1.00 by construction')
+}
 
 if (blockers.length) {
   console.log('Cannot verify:')
@@ -100,8 +128,8 @@ if (blockers.length) {
 const baseKey = shared.slice().sort((p, q) => ra[p].concurrency - ra[q].concurrency)[0]
 const norm = sameGpu ? null : { a: ra[baseKey].totalTokPerSec, b: rb[baseKey].totalTokPerSec }
 
-console.log(`Comparing ${shared.length} shared operating point(s)` +
-  (norm ? `, as scaling relative to ${baseKey}` : '') + ':\n')
+console.log(`Comparing ${norm ? shared.length - 1 : shared.length} shared operating point(s)` +
+  (norm ? `, as scaling relative to ${baseKey} (itself ×1.00 on both sides by construction, so it is shown but not compared)` : '') + ':\n')
 console.log(norm
   ? '  point                original    reproduction    difference'
   : '  point                original    reproduction    difference')
@@ -111,12 +139,18 @@ for (const k of shared.sort()) {
   // Either absolute throughput, or throughput normalised to each run's own baseline.
   const x = norm ? ra[k].totalTokPerSec / norm.a : ra[k].totalTokPerSec
   const y = norm ? rb[k].totalTokPerSec / norm.b : rb[k].totalTokPerSec
+  const show = (v) => (norm ? '×' + v.toFixed(2) : Math.round(v).toLocaleString())
+  // The normalisation point was divided by itself on both sides. It agrees with
+  // nothing, so it is printed for context and kept out of the tolerance check.
+  if (norm && k === baseKey) {
+    console.log(`= ${k.padEnd(20)} ${show(x).padStart(9)}  ${show(y).padStart(13)}  ${'baseline'.padStart(11)}`)
+    continue
+  }
   // Symmetric: neither run is privileged as "the truth".
   const diff = Math.abs(x - y) / ((x + y) / 2) * 100
   diffs.push({ k, x, y, diff })
   worst = Math.max(worst, diff)
   const mark = diff <= TOLERANCE ? ' ' : '!'
-  const show = (v) => (norm ? '×' + v.toFixed(2) : Math.round(v).toLocaleString())
   console.log(`${mark} ${k.padEnd(20)} ${show(x).padStart(9)}  ${show(y).padStart(13)}  ${diff.toFixed(1).padStart(10)}%`)
 }
 
@@ -132,7 +166,7 @@ if (outside.length) {
   process.exit(1)
 }
 
-console.log(`\nVERIFIED — every shared point agrees within ${TOLERANCE}%.`)
+console.log(`\nVERIFIED — all ${diffs.length} compared point(s) agree within ${TOLERANCE}%.`)
 
 const stamp = {
   reproducedBy: b.data.submitter?.name ?? 'unknown',

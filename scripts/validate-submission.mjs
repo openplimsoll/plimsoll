@@ -28,6 +28,11 @@ const warn = (f, msg) => warnings.push(`${f}: ${msg}`)
 
 function validate(file) {
   const f = basename(file)
+  // `problems` is shared by every file in the run, so the contract gate below has to
+  // ask what THIS file added, not whether anything anywhere has failed. Asking the
+  // latter meant one malformed submission skipped sections 2-5 for every file after
+  // it in readdir order — and CI validates the whole directory with no arguments.
+  const before = problems.length
   let run
   try {
     run = JSON.parse(readFileSync(file, 'utf8'))
@@ -42,7 +47,7 @@ function validate(file) {
   for (const k of ['measuredAt', 'model', 'precision', 'submitter', 'environment', 'engine', 'rows']) {
     if (run[k] == null) fail(f, `missing required field "${k}"`)
   }
-  if (problems.length) return
+  if (problems.length > before) return
   if (!/^\d{4}-\d{2}-\d{2}$/.test(run.measuredAt)) fail(f, `measuredAt must be YYYY-MM-DD, got "${run.measuredAt}"`)
   if (Date.parse(run.measuredAt) > Date.now() + 864e5) fail(f, `measuredAt is in the future`)
 

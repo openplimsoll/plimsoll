@@ -78,3 +78,34 @@ assert.deepEqual(
     rmSync(directory, { recursive: true, force: true })
   }
 })
+
+test('trend reader names the ids and fields the log holds, per id as well as in total', () => {
+  const runs = [{
+    date: '2026-11-01',
+    digest: { k: 'digest', t: '2026-11-01', live: true },
+    observations: [
+      { k: 'obs', t: '2026-11-01', id: 'h100', v: { median: 10, n: 4 } },
+      // A second entity recording a field the first one never does. That is the
+      // real shape of token-prices and openrouter, where cacheRead and tpMed are
+      // absent from some ids entirely.
+      { k: 'obs', t: '2026-11-01', id: 'a100', v: { median: 2, cacheRead: 0.5 } }
+    ]
+  }]
+
+  const report = buildTrends(runs, {})
+
+  assert.deepEqual(report.knownIds, ['a100', 'h100'])
+  assert.deepEqual(report.knownFields, ['cacheRead', 'median', 'n'])
+  assert.deepEqual(report.knownFieldsById, {
+    a100: ['cacheRead', 'median'],
+    h100: ['median', 'n']
+  })
+
+  // The filters must not narrow the inventory, or a name that matched nothing would
+  // look known exactly when it matters.
+  const filtered = buildTrends(runs, { id: 'h1OO', field: 'mdeian' })
+  assert.equal(filtered.movements.length, 0)
+  assert.deepEqual(filtered.knownIds, ['a100', 'h100'])
+  assert.deepEqual(filtered.knownFields, ['cacheRead', 'median', 'n'])
+  assert.deepEqual(filtered.knownFieldsById.h100, ['median', 'n'])
+})
