@@ -51,11 +51,55 @@ const RETRACTED = [
     phrase: 'zenodo.XXXXXXX',
     why: 'The placeholder DOI. The paper is archived; the real DOI is 10.5281/zenodo.24516238.',
     say: 'Use the real DOI.'
+  },
+  // §5.1's third retraction. The reasoning row was sized with the fleet's whole
+  // concurrency charged to EVERY replica, so a two-replica fleet bought its KV
+  // cache twice: twenty GPUs where twelve serve the same traffic. Every figure
+  // that came off that row is withdrawn with it — the row, its $/1M, its
+  // multiple, and the headline spread whose upper bound it set. They are
+  // registered separately because they travel separately: the multiple reaches
+  // the figures, the prose reaches the whitepaper, and neither carries the other.
+  {
+    phrase: '6.0×',
+    why: '§5.1 withdrew the reasoning row and the spread it set. Concurrency is held once per ' +
+         'fleet, not once per replica, so the row is twelve GPUs at $1.34 and 3.9×.',
+    say: 'The reasoning row is 3.9×, and the spread across shapes is 1.7× to 3.9×.'
+  },
+  {
+    phrase: '6.0x',
+    why: 'The same withdrawn multiple, written the way code comments and plain-text output write it.',
+    say: 'Same: 3.9×, and a spread of 1.7× to 3.9×.'
+  },
+  {
+    phrase: '3.5-fold',
+    why: 'The spread between the cheapest and dearest workload shape, computed from the withdrawn ' +
+         '6.0× upper bound. Corrected to 2.2-fold.',
+    say: 'A 2.2-fold spread.'
+  },
+  {
+    phrase: 'three and a half times',
+    why: 'The same withdrawn spread in words, as the whitepaper wrote it.',
+    say: 'Shape moves the answer by a little over twice.'
+  },
+  {
+    phrase: 'reasoning twenty',
+    why: 'Figure 5\'s caption counted the withdrawn twenty-GPU reasoning fleet. It is twelve.',
+    say: 'Reasoning twelve.'
+  },
+  {
+    phrase: '$2.09',
+    why: 'The reasoning row\'s withdrawn unit cost, from the fleet that was costed twice. It is $1.34.',
+    say: '$1.34 per million billable tokens.'
   }
 ]
 
 // Prose lives in these; everything else is data or generated.
-const SEARCH_DIRS = ['client/src', 'docs', 'server', 'scripts']
+//
+// client/public is here for the figures. They are prose too — a withdrawn number
+// printed on a bar is read by exactly the people the paper is correcting, and the
+// app serves its own copy of every figure from there, so scanning only docs/
+// would leave the published surface uncovered while the test reported green.
+const SEARCH_DIRS = ['client/src', 'client/public', 'docs', 'server', 'scripts']
 const SEARCH_FILES = ['README.md', 'SKILL.md', 'METHODOLOGY.md', 'CONTRIBUTING.md', 'GOVERNANCE.md']
 const SKIP = new Set(['node_modules', 'dist', '.git'])
 // This file names the retracted phrases on purpose; the paper records its own history.
@@ -73,7 +117,10 @@ function walk(dir, out = []) {
     if (SKIP.has(name)) continue
     const full = join(dir, name)
     if (statSync(full).isDirectory()) walk(full, out)
-    else if (/\.(jsx?|mjs|md)$/.test(name)) out.push(full)
+    // .svg because the paper's figures carry published numbers as text, and a
+    // retracted figure that survives on a chart is read more often than one that
+    // survives in a paragraph.
+    else if (/\.(jsx?|mjs|md|svg)$/.test(name)) out.push(full)
   }
   return out
 }

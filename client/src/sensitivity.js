@@ -1,9 +1,17 @@
 // WHY WORKLOAD SHAPE MOVES COST NON-LINEARLY.
 //
-// The tool reports that shape alone moves the answer 1.7x to 6.0x on one model and
+// The tool reports that shape alone moves the answer 1.7x to 3.9x on one model and
 // one fleet. That is not a modelling artefact and it is not a smooth response
 // either. This module derives the closed form, locates the discontinuities, and
 // measures the local elasticities, so the claim can be checked rather than believed.
+//
+// KNOWN STALE, AND SAID SO RATHER THAN LEFT TO BE DISCOVERED: the closed form
+// below, and fitBoundaries() with it, still size a replica from the WHOLE fleet's
+// concurrency N. §5.2 now reads M = W + k·C·CEIL(N/p)/1e9 — a request is in flight
+// on one replica, so its cache is held once — and hwcalc.js was corrected to match.
+// The cliff view this module feeds is therefore early for any fleet of more than
+// one replica. It is not fixed here because another change owns this file; the
+// comment states what the code does, not what the paper says it should. Issue #92.
 //
 // ── The closed form ──────────────────────────────────────────────────────────
 //
