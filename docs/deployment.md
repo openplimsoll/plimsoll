@@ -69,6 +69,11 @@ Two things that look wrong and are not:
 - **Do not rename the service.** The name sets the hostname, and that hostname is
   printed in a paper carrying a DOI.
 
+`render.yaml` also sets `TRUST_PROXY=1`, because Render terminates TLS and puts
+exactly one proxy in front of the service. See
+[which hop the limiter trusts](#which-hop-the-limiter-trusts) — the value is not
+optional and neither direction of getting it wrong is visible in a response.
+
 ### Docker
 
 ```bash
@@ -79,10 +84,18 @@ docker run -p 3001:3001 plimsoll
 The image runs the test suite during build, so a green build also proves the suite
 passes on a clean machine with only the lockfile.
 
+That command publishes the port with **nothing in front of it**, which is why the
+image pins `TRUST_PROXY=0`. Put it behind a reverse proxy and you must say so:
+
+```bash
+docker run -p 3001:3001 -e TRUST_PROXY=1 plimsoll   # one proxy in front
+```
+
 ### Anywhere else
 
 It is one Node process serving the API and the built static files. `npm run build`
-then `npm start`. Honour `PORT`; default 3001.
+then `npm start`. Honour `PORT`; default 3001. If anything proxies it, set
+`TRUST_PROXY` to the number of hops.
 
 Shared estimate URLs receive query-specific Open Graph and Twitter metadata, plus a
 1200×630 PNG at `/og.png`. The image is rendered without a browser and uses a bundled
@@ -101,7 +114,9 @@ them set. `.env.example` documents each one and where to get it.
 | Variable | Needed by | If unset |
 |---|---|---|
 | `PORT` | the host | defaults to 3001 |
+| `TRUST_PROXY` | every per-IP rate limit, when anything proxies this process | defaults to `0` — no forwarded address is believed, limits key on the connecting socket |
 | `PUBLIC_URL` | dynamic share previews behind a proxy | uses the request host and forwarded protocol |
+| `GOATCOUNTER_MAX_PER_MINUTE` | the ceiling on analytics forwarded to GoatCounter | defaults to 300/minute (assumed, not measured); drops above it are published at `/api/stats` |
 | `SUBSCRIBE_WEBHOOK_URL` | `POST /api/subscribe` | returns 503 rather than accepting an address it would then drop |
 | `SUBSCRIBE_WEBHOOK_AUTH` | same, if your endpoint needs auth | sent unauthenticated |
 | `OPENROUTER_API_KEY` | `npm run refresh:openrouter` | throughput and latency come back null, and the refresh refuses to write |
@@ -170,8 +185,37 @@ Deliberate choices, not oversights.
   card do not count. The limiter is in-memory and per-instance.
 - **No accounts, no user data, no sessions, no database.** The only write path is the
   mailing-list webhook, which forwards and stores nothing.
-- Behind a proxy the limiter reads `x-forwarded-for`, so set `trust proxy` if your
-  host needs it.
+- **Analytics forwarding is capped** at 300 outbound calls/minute
+  (`GOATCOUNTER_MAX_PER_MINUTE`), so an inbound request cannot buy an outbound one
+  regardless of how the limiters above respond. What that cap drops is published at
+  `/api/stats`, because an undercount nobody can see is worse than one that is labelled.
+
+### Which hop the limiter trusts
+
+Every limit above is worth exactly as much as the address it keys on, and that address
+is a deployment decision this repository cannot make for you.
+
+`TRUST_PROXY` is the number of proxies in front of the process. **It defaults to `0`:
+believe no `x-forwarded-for` at all and key on the connecting socket.** That is the
+only honest default, because the header is written by the caller — a server that
+trusts one hop with no proxy in front of it has no rate limiting at all, which is
+[#101](https://github.com/openplimsoll/plimsoll/issues/101).
+
+| Deployment | Value | Set where |
+|---|---|---|
+| Render (the hosted instance) | `1` | `render.yaml`, which declares it |
+| `docker run -p 3001:3001 plimsoll` | `0` | the Dockerfile pins it |
+| Behind your own nginx/Caddy/CDN | number of hops | your host |
+
+Both mistakes are silent in every response, so the server prints the value it is using
+at startup — grep the deploy log for `trust proxy:`. Too many hops and the caller
+chooses their own rate-limit key; too few behind a real proxy and every visitor keys
+as the proxy, so the whole internet shares one 240/minute bucket and is refused
+together.
+
+A number, never `true`: Render *appends* the connecting address, so the trustworthy
+entry is the rightmost one. `trust proxy: 1` takes the rightmost; `true` takes the
+leftmost, which is whatever the caller put there.
 
 ---
 
@@ -186,7 +230,7 @@ curl -s  https://your-host/api/prices | head   # the dated price feed
 Then, locally against the same commit:
 
 ```bash
-npm test                  # 75 tests, and no test may skip
+npm test                  # every test passes, and no test may skip
 npm run paper:figures     # must match test/golden/paper-figures.txt exactly
 ```
 
