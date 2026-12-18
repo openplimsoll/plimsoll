@@ -215,8 +215,33 @@ jobs:
         run: |
           set -o pipefail
           npm run test:browser 2>&1 | tee /tmp/browser.log
+          # Assert what RAN, not the absence of a complaint. page-renders.test.js
+          # skips at the DESCRIBE level, and node:test reports a describe-level skip
+          # as `tests 0 / skipped 0`, exit 0 — so the old `skipped [1-9]` grep matched
+          # nothing and this job went green on zero assertions. That is the false
+          # green the Chrome step above exists to stop, in the one check that actually
+          # executes the frontend. `awk` rather than `grep -E '^. pass'` because the
+          # summary line begins with a multi-byte `ℹ` whose match depends on the
+          # runner's locale; splitting on whitespace does not care how wide a byte is.
+          #
+          # The pattern describes the whole summary line — three fields, the second
+          # literally `pass`, the third all digits — rather than reaching backwards
+          # from the end. `$(NF-1) == "pass"` was unsafe: on a blank line NF is 0, so
+          # it evaluates $-1, and gawk makes that fatal. It did, on the first line of
+          # browser.log: `fatal: attempt to access field -1`, exit 2, with every one
+          # of the six browser tests having passed just above it. A guard against a
+          # false green that instead fails a genuine green is the same defect pointed
+          # the other way. It was also too loose — it matched any result line whose
+          # test title ended in `pass <digit>` — which is harmless only because the
+          # real summary comes last and overwrites it.
+          PASSED=$(awk 'NF == 3 && $2 == "pass" && $3 ~ /^[0-9]+$/ { n = $3 } END { print n + 0 }' /tmp/browser.log)
+          if [ "$PASSED" -lt 1 ]; then
+            echo "::error::The browser suite executed $PASSED tests. A browser suite that did not run is not a passing one."
+            exit 1
+          fi
+          echo "The browser suite executed $PASSED tests."
           if grep -qE '^. skipped [1-9]' /tmp/browser.log; then
-            echo "::error::The browser suite skipped. A skipped browser test is not a passing one."
+            echo "::error::The browser suite skipped a test. A skipped browser test is not a passing one."
             exit 1
           fi
 

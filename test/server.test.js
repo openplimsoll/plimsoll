@@ -374,16 +374,21 @@ describe('/api/decide refuses inputs it does not understand', () => {
   })
 
   test('break-even duty is readable against the duty input without a unit trap', async () => {
-    const res = await decide('model=llama-8b&dutyPct=51&peakTokPerMin=50000000')
+    // The input matters. This used to ask llama-8b at 50M tok/min, where the
+    // crossover lies beyond what the fleet can serve and the API correctly answers
+    // null — so all three assertions below sat inside `if (... != null)` and never
+    // ran, and the test asserted nothing but a 200. Pick a query that returns a
+    // number, and insist on one.
+    const res = await decide('model=qwen3-30b-a3b&dutyPct=51&peakTokPerMin=1000000')
     assert.equal(res.status, 200)
     const { workload, selfHost } = await res.json()
-    if (selfHost.breakEvenDutyPct != null) {
-      // The whole point: `dutyPct > breakEvenDutyPct` must agree with the verdict.
-      // breakEvenDuty 0.51 sitting beside dutyPct 51 did not.
-      assert.ok(selfHost.breakEvenDutyPct > 1, 'breakEvenDutyPct must be on the 0-100 scale')
-      assert.equal(round2(selfHost.breakEvenDutyPct / 100), round2(selfHost.breakEvenDuty))
-      assert.ok(typeof workload.dutyPct === 'number')
-    }
+    assert.ok(selfHost.breakEvenDutyPct != null,
+      'this query must produce a break-even, or the assertions below check nothing')
+    // The whole point: `dutyPct > breakEvenDutyPct` must agree with the verdict.
+    // breakEvenDuty 0.51 sitting beside dutyPct 51 did not.
+    assert.ok(selfHost.breakEvenDutyPct > 1, 'breakEvenDutyPct must be on the 0-100 scale')
+    assert.equal(round2(selfHost.breakEvenDutyPct / 100), round2(selfHost.breakEvenDuty))
+    assert.ok(typeof workload.dutyPct === 'number')
   })
 })
 

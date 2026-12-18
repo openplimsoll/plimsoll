@@ -17,6 +17,7 @@ import {
   decodeEquivalentTokens, correlationTax, temporalTax, modelEconomics, decomposeCost, PER_STREAM_DECODE
 } from '../client/src/hwcalc.js'
 import { throughputFor } from '../client/src/throughput.js'
+import { servingPrecisionMap } from '../server/openrouter.js'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const J = (p) => JSON.parse(readFileSync(join(root, p), 'utf8'))
@@ -127,7 +128,10 @@ describe('the taxes in Appendix C', () => {
 })
 
 describe('throughput model', () => {
-  test('adding GPUs does not add throughput (§6, a stated modelling assumption)', () => {
+  // §6 narrowed the old phrasing of this title. Adding GPUs DOES make each user's
+  // tokens arrive faster; what survives is that aggregate tokens/sec scales far
+  // less than GPU count, which in this model means no GPU-count term at all.
+  test('aggregate throughput scales far less than GPU count (§6, a stated modelling assumption)', () => {
     const one = throughputFor({ activeB: 70, totalB: 70, gpuId: 'h100', precision: 'fp8', numGpus: 1 })
     const eight = throughputFor({ activeB: 70, totalB: 70, gpuId: 'h100', precision: 'fp8', numGpus: 8 })
     assert.equal(one.totalTokPerSec, eight.totalTokPerSec,
@@ -173,12 +177,24 @@ describe('economics', () => {
 
   test('every catalogue model prices without throwing', () => {
     const priced = pricedModels(J('server/paper-prices.json'))
-    const snap = J('server/paper-openrouter.json')
+    // Price each model at the precision the product actually serves it at. This
+    // used to pass `snap.endpoints?.[m.id] ? undefined : undefined` — a ternary with
+    // the same value in both arms — so the snapshot was loaded, discarded, and every
+    // model priced at its model-card fallback. Six models differ between the two,
+    // llama-70b among them, so the fleets this asserted about were fleets the app
+    // never builds.
+    const observed = servingPrecisionMap(J('server/paper-openrouter.json'))
+    let fromSnapshot = 0
     for (const m of priced) {
-      const prec = servingPrecisionFor(m, snap.endpoints?.[m.id] ? undefined : undefined)
+      const prec = servingPrecisionFor(m, observed[m.id])
+      if (prec?.basis === 'observed') fromSnapshot++
       const e = modelEconomics(m, gpu, prec?.id || 'fp8', opts)
       assert.ok(Number.isFinite(e.selfHostPer1M), `${m.id} produced a non-finite cost`)
       assert.ok(e.numGpus >= 1, `${m.id} needs at least one GPU`)
     }
+    // Say what ran, rather than trusting that it did. Without this the test prices
+    // the whole catalogue at the fallback and still reports a catalogue-wide pass.
+    assert.ok(fromSnapshot >= 10,
+      `only ${fromSnapshot} models priced at an observed precision — the snapshot is not reaching the pricing`)
   })
 })
