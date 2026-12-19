@@ -243,4 +243,74 @@ describe('the paper agrees with the script that generates its tables', () => {
     assert.ok(citation.includes(`${loadedMin}x to ${loadedMax}x`))
     assert.ok(citation.includes('21-point per-model price series'))
   })
+
+  // The test above is named for metadata consistency and reads both metadata files,
+  // and a licence change still walked past it. PR #75, titled "Fix citation and
+  // Zenodo metadata consistency", changed .zenodo.json's `license` from `cc-by-4.0`
+  // to `apache-2.0` and its `upload_type` from `publication` to `software`, and
+  // landed green across the whole suite — because every assertion above is about
+  // the `description` string, and none is about the field Zenodo actually reads at
+  // deposit time.
+  //
+  // That is the repository's own named anti-pattern: a validator that opens the file
+  // and cannot fail on the load-bearing part of it. claude.md puts it as "could this
+  // code report success without the evidence existing?"
+  //
+  // The values are not a preference. The live record at
+  // https://zenodo.org/api/records/24516238 reports `publication/preprint` and
+  // `cc-by-4.0`, LICENSE-CONTENT and NOTICE say CC BY 4.0, and docs/releasing.md
+  // step 5 instructs CC BY 4.0 on the grounds that the deposit is predominantly the
+  // paper. Apache-2.0 is structurally wrong for prose besides: its redistribution
+  // terms are written for source and object form, it has no attribution-on-adaptation
+  // mechanic, and its patent grant is inert for a document.
+  describe('the licence declarations agree with the archived record', () => {
+    const zenodo = JSON.parse(readFileSync(join(ROOT, '.zenodo.json'), 'utf8'))
+    const citation = readFileSync(join(ROOT, 'CITATION.cff'), 'utf8')
+
+    test('.zenodo.json deposits a CC BY 4.0 preprint, not Apache-2.0 software', () => {
+      assert.equal(zenodo.license, 'cc-by-4.0',
+        'the deposit is the paper; Apache-2.0 is a software licence and cannot carry prose')
+      assert.equal(zenodo.upload_type, 'publication')
+      assert.equal(zenodo.publication_type, 'preprint')
+    })
+
+    test('CITATION.cff carries both licences and both DOIs', () => {
+      // Dual, because the archived record covers two kinds of thing. Dropping either
+      // misstates what a citing author may reuse, which is the failure the comment in
+      // CITATION.cff was written after.
+      assert.match(citation, /^ {2}- Apache-2\.0$/m)
+      assert.match(citation, /^ {2}- CC-BY-4\.0$/m)
+      // The concept DOI resolves to the newest version; the version DOI pins v1.
+      // Both are listed deliberately — see the comment in CITATION.cff.
+      assert.ok(citation.includes('10.5281/zenodo.24516237'), 'the concept DOI must be listed')
+      assert.ok(citation.includes('10.5281/zenodo.24516238'), 'the version DOI must be listed')
+    })
+
+    test('the price-series range in CITATION.cff matches the pinned file it names', () => {
+      // CITATION.cff advertised "2025-01 to 2026-07" against a file that ran
+      // 2025-03 to 2026-11, and neither endpoint matched anything in the repository.
+      // The pinned copy is the one with a stable range, so it is the one cited and
+      // the one asserted; a deliberate re-pin now has to move the citation too.
+      const pinned = JSON.parse(readFileSync(join(ROOT, 'server', 'paper-price-history.json'), 'utf8'))
+      const first = pinned.series[0].date.slice(0, 7)
+      const last = pinned.series[pinned.series.length - 1].date.slice(0, 7)
+      assert.ok(citation.includes(`${first} to ${last}`),
+        `CITATION.cff must state the pinned series range, ${first} to ${last}`)
+      assert.ok(citation.includes('server/paper-price-history.json'),
+        'CITATION.cff must name the pinned file as the citable copy, not the sliding one')
+    })
+
+    test('these assertions can actually fail', () => {
+      // Without this, a typo in a field name would assert `undefined === undefined`
+      // forever and report the clean result it never earned — which is the whole
+      // reason this block exists.
+      const mutated = { ...zenodo, license: 'apache-2.0', upload_type: 'software' }
+      assert.throws(() => assert.equal(mutated.license, 'cc-by-4.0'))
+      assert.throws(() => assert.equal(mutated.upload_type, 'publication'))
+
+      const stripped = citation.replace(/^ {2}- CC-BY-4\.0$/m, '  - MIT')
+      assert.notEqual(stripped, citation, 'the CC-BY-4.0 line was not found, so the match above proves nothing')
+      assert.doesNotMatch(stripped, /^ {2}- CC-BY-4\.0$/m)
+    })
+  })
 })

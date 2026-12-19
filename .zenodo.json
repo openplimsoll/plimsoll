@@ -1,9 +1,10 @@
 {
   "title": "From Free Weights to Reliable Tokens: the ten layers of open-model inference, and the discipline forming around them",
   "description": "<p><strong>A working paper, an open calculator, and a reconstructed price dataset.</strong></p><p>When a laboratory publishes model weights, the field treats the difficult part as complete. A weight file is an artefact; a served token is a system. Between them lies a body of work that has no name, no place on an organisation chart, and no budget line &mdash; which is precisely why it goes unpriced.</p><p>This work contributes a <strong>decomposition of that work into ten layers</strong>, with an inclusion test, a cost attribution, and an argument about which layers an enterprise can acquire and which it cannot. Exactly one of the ten arrives in the download.</p><ul><li><strong>Nine layers can be acquired.</strong> One &mdash; utilisation &mdash; cannot, because it is a structural property of serving many uncorrelated tenants rather than a matter of engineering competence.</li><li><strong>The cost does not sit where the discussion looks.</strong> Priced across five representative models at the precision providers actually serve, bare compute runs 0.07&times; to 0.48&times; the neocloud rate; in every case the silicon is cheaper than renting. Fully loaded, the same fleets run 1.7&times; to 3.0&times;.</li><li><strong>It explains a common failure.</strong> A laptop demonstration exercises one layer of ten and measures latency for a single user; a production bill is set by throughput for many. The two differ by approximately two orders of magnitude.</li></ul><p>Accompanied by: an open calculator with every input confidence-graded; a <strong>21-point per-model API price series reconstructed from a package's git history</strong>, which the author has not found published elsewhere; and a script that regenerates every figure in the paper against pinned snapshots.</p><p>The paper records three corrections that each reduced the strength of its own argument (Appendix C). Source code is Apache-2.0 licensed; the paper and dataset are CC BY 4.0.</p>",
-  "upload_type": "software",
+  "upload_type": "publication",
+  "publication_type": "preprint",
   "access_right": "open",
-  "license": "apache-2.0",
+  "license": "cc-by-4.0",
   "creators": [
     {
       "name": "Sudharshan, Hariprasad"
