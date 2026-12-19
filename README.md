@@ -74,9 +74,15 @@ the model assumed adding GPUs added throughput.
 
 ## Cite this work
 
-Archived on Zenodo with a versioned DOI covering the paper, the calculator and the
-price dataset together. Cite the DOI rather than a URL — the DOI is permanent and
-version-specific, the deployment host is neither.
+Archived on Zenodo with a versioned DOI. Cite the DOI rather than a URL — the DOI is
+permanent and version-specific, the deployment host is neither.
+
+**What the archived record actually holds, as of 2026-12-19: one PDF of the paper.**
+It does not hold the calculator or the price dataset, and four files in this
+repository used to say it did. Depositing the software and the dataset is tracked in
+[`docs/foundation-readiness.md`](docs/foundation-readiness.md); until it happens,
+reproducing the figures means cloning this repository, which takes about ten seconds
+and needs no credentials.
 
 ```
 Sudharshan, H. (2026). From Free Weights to Reliable Tokens: the ten layers of
@@ -127,7 +133,11 @@ It says it now.
 
 **Licensing.** Source code is Apache 2.0 ([`LICENSE`](LICENSE), with
 [`NOTICE`](NOTICE)). The paper and the reconstructed price series are CC BY 4.0
-([`LICENSE-CONTENT`](LICENSE-CONTENT)). Released under MIT until December 2026;
+([`LICENSE-CONTENT`](LICENSE-CONTENT)), and so is everything under
+[`data/`](data/LICENSE) — the price CSV, the observation log and the contributed
+measurements — which until December 2026 sat under the code licence by default.
+The name itself is unregistered and uncleared; [`TRADEMARKS.md`](TRADEMARKS.md)
+says what that means for a fork. Released under MIT until December 2026;
 [`LICENSE-MIT-HISTORICAL`](LICENSE-MIT-HISTORICAL) explains what that means for
 earlier revisions.
 
@@ -143,9 +153,8 @@ offer. Pre-December-2026 revisions remain available under MIT if you prefer them
 
 **Taking the argument, a figure, a table, or the price series?** That is CC BY 4.0,
 which *requires* attribution: credit the author, link the licence, and say if you
-changed anything. Please cite the archived record rather than linking the site — it
-covers the paper, the calculator and the dataset together, and it survives the URL
-moving:
+changed anything. Please cite the archived record rather than linking the site — a
+DOI survives the URL moving, which a deployment host does not:
 
 > Sudharshan, H. *From Free Weights to Reliable Tokens: the ten layers of
 > open-model inference, and the discipline forming around them.* Working paper.

@@ -126,6 +126,11 @@
         "datacenter": { "type": "string" }
       }
     },
+    "license": {
+      "type": "string",
+      "default": "CC-BY-4.0",
+      "description": "SPDX identifier the submitter publishes this measurement under. Omitted means CC-BY-4.0, which is what data/LICENSE grants for everything in this directory and what the sign-off on the pull request certifies. It is here as an optional field rather than a required one because making it required would invalidate every file already submitted, and because a contract that rejects a good measurement over a missing string is a worse contract. If you need different terms, state them here and say why in the pull request."
+    },
     "notes": { "type": "string", "description": "Anything a reviewer should know: a flag you changed, a model that would not load, a result you distrust." }
   }
 }

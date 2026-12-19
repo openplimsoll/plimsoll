@@ -49,6 +49,26 @@ State an affiliation if you work for a GPU provider, a neocloud, a gateway or a 
 whose model is in the catalogue. It does not disqualify the result — people running
 this infrastructure know things the rest of us do not. It just has to be visible.
 
+**What you are granting.** This was not written down anywhere a submitter would see
+it until December 2026, and the submission path collects a name and sometimes an
+employer, so it is worth five lines.
+
+- The measurement is published under **CC BY 4.0**, like everything else under
+  `data/` ([`../LICENSE`](../LICENSE)). Anyone may reuse it with attribution.
+- `submitter.name`, `submitter.github` and `submitter.affiliation` are published
+  permanently and travel with the file, including into any archived deposit. That is
+  deliberate: a measurement nobody can question is not evidence, and the inability to
+  question published benchmarks is this project's main complaint about them.
+- Your `Signed-off-by` line is the certification that you have the right to
+  contribute it ([`../../DCO`](../../DCO)). There is nothing to sign and no copyright
+  is assigned.
+- Nothing here grants anything about the hardware, the engine or the model. Those are
+  named, not licensed.
+
+If your employer's rules make any of that a problem, say so in the pull request
+rather than quietly dropping the affiliation — a submission with a stated constraint
+is more useful than one with a hole in it.
+
 **3. Check it.**
 
 ```bash

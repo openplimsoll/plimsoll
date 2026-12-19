@@ -18,9 +18,11 @@ of serving cost across them.
   open-model inference, and the discipline forming around them. Working paper.
   https://doi.org/10.5281/zenodo.24516238
 
-The paper, its figures, and the reconstructed price series are licensed
-separately under Creative Commons Attribution 4.0 International (CC BY 4.0),
-not under the Apache License. See LICENSE-CONTENT.
+The paper, its figures, the reconstructed price series, and everything under
+data/ — the price CSV, the observation log and the contributed throughput
+measurements — are licensed separately under Creative Commons Attribution 4.0
+International (CC BY 4.0), not under the Apache License. See LICENSE-CONTENT
+and data/LICENSE.
 
 If you reuse the argument, a figure, a table, or the price dataset, CC BY 4.0
 requires attribution and a statement of changes. Citing the DOI above satisfies
@@ -42,12 +44,67 @@ LICENSE, and in LICENSE-MIT-HISTORICAL.
 
 -------------------------------------------------------------------------------
 
+Contribution provenance
+
+Sign-off under the DCO has been required since December 2026 and is enforced on
+every pull request by .github/workflows/dco.yml. It does not reach backwards.
+
+Of the 251 commits on main as of 2026-12-19, 81 carry a Signed-off-by trailer.
+Of the remainder, the large majority are the maintainer's own, who holds the
+copyright in them, and 20 are automated data commits with no human author.
+
+Exactly two are third-party contributions that predate the requirement, both
+still live in main:
+
+  4e6785c  feat: persist Estimate inputs in URL query params (#43)
+  2de257e  feat: badge throughput-derived figures as fitted or measured (#18)
+
+Both were submitted while this project was MIT-licensed, and the sublicensing
+argument in "Prior licensing" above is what carries them into the Apache-2.0
+distribution. What it does not carry is Apache-2.0's section 3 patent grant,
+which binds contributors who contributed under Apache 2.0 and therefore does
+not reach these two. Asking those two authors to confirm both points is a task
+for a person, and it gets harder with every month that passes; it is recorded
+in docs/foundation-readiness.md rather than assumed to be fine.
+
+-------------------------------------------------------------------------------
+
+Third-party software
+
+This software depends on, and redistributes in its container image:
+
+  @resvg/resvg-js, Mozilla Public License 2.0
+  https://github.com/thx/resvg-js
+  Used by server/og.js to render preview images. MPL-2.0 section 3.2 requires
+  that recipients of a binary form be told how to obtain the covered source;
+  the URL above is that notice. The licence text ships in the package, under
+  node_modules/@resvg/resvg-js/LICENSE.
+
+Its other runtime dependencies (express, express-rate-limit) and its build and
+test dependencies are MIT, ISC or BSD-3-Clause licensed. Each carries its own
+copyright and permission notice in its package directory, and those notices
+travel with the install rather than being reproduced here.
+
+-------------------------------------------------------------------------------
+
+Trademarks
+
+"plimsoll" is an unregistered mark, used since 2026, controlled by Hariprasad
+Sudharshan. No registration has been applied for and no clearance search has
+been done. Apache License 2.0 section 6 grants no trademark rights; TRADEMARKS.md
+says what a fork may and may not call itself.
+
+-------------------------------------------------------------------------------
+
 Upstream data
 
 This software reads public data feeds it does not own and does not redistribute
 as its own:
 
-  - LiteLLM model_prices_and_context_window.json (BerriAI)
+  - LiteLLM model_prices_and_context_window.json (BerriAI), MIT licensed:
+    Copyright (c) 2023 Berri AI. Verbatim snapshots of this file are committed
+    under server/, so its copyright and permission notice is reproduced here
+    rather than only its name.
   - OpenRouter public API
   - Vast.ai public marketplace API
 
