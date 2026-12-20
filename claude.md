@@ -44,7 +44,7 @@ writing meant to explain the test.
 **Confidence grades are never upgraded quietly.** `measured` / `observed` /
 `derived` / `published` / `estimate` — five rungs, not four. `observed` is the one
 most easily dropped, and it exists because `measured` had been awarded to data the
-project merely fetched; it now carries 4 of the 14 layers, while nothing holds
+project merely fetched; it now carries 4 of the 15 layers, while nothing holds
 `measured`. An estimate that becomes more *confident* is still an estimate.
 Throughput is graded `published` despite two real measurements existing, because
 they are a 0.6B model on cards outside the catalogue by one operator.
@@ -60,8 +60,8 @@ Stated here so nobody mistakes a gap for an oversight. The full list with grades
   batch-size and no GPU-count term. (#6)
 - **KV architecture** is published for 16 of 55 models, estimated for the other 39 — and
   it drives fleet size directly. (#9)
-- **The capability tier is editorial.** The last `estimate` in the provenance table.
-  (#39)
+- **The capability tier is editorial.** One of two `estimate` rows in the provenance
+  table. (#39)
 - **No latency objective**, so goodput cannot be computed. (#38)
 - **`verified` has never been awarded**, because it requires an operator who is not
   the maintainer. That is the single most valuable open contribution, and it costs

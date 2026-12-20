@@ -55,7 +55,7 @@ git history each run, so it can never be richer than what that repository happen
 to hold. Appending our own daily observation costs nothing and compounds: in a year
 it is a first-party series nobody can reconstruct after the fact.
 
-**1.3 Close the last `estimate`.** The capability tier is editorial, and it is the
+**1.3 Close the editorial `estimate`.** The capability tier is editorial, and it is the
 input the model shortlist rests on. Either source it against a public benchmark, or
 narrow the tool so nothing depends on it.
 

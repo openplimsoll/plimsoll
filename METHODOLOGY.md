@@ -22,17 +22,17 @@ can cite and one you can only consider.
 | `observed` | Fetched from a dated feed — we can point at the exact record. We did not measure the underlying thing; we read what someone published. | 4 |
 | `derived` | Computed by us from a dated feed; the method is published above. | 3 |
 | `published` | A real figure from a named third party, but not machine-fetched. | 6 |
-| `estimate` | Our own judgement. The weakest class — never present it as fact. | 1 |
+| `estimate` | Our own judgement. The weakest class — never present it as fact. | 2 |
 
 **The rule enforced throughout.** Layers marked `estimate` are our own judgement and are flagged wherever they appear. Do not present them as measurements.
 
-**1 of 14 layers is an `estimate`.** Anything resting on it should be
+**2 of 15 layers are `estimate`s.** Anything resting on them should be
 read as directional. The live machine-readable form of this table is at
 [`GET /api/sources`](https://plimsoll.onrender.com/api/sources).
 
 ---
 
-## 2. The fourteen data layers
+## 2. The 15 data layers
 
 | # | Layer | Source | Grade | Refresh | Principal limitation |
 |---|---|---|---|---|---|
@@ -42,14 +42,15 @@ read as directional. The live machine-readable form of this table is at
 | 4 | Price history & decline rate | Git history of the LiteLLM price file | `derived` | on demand (backfill script) | Some matchers span model generations, so a few individual series compare successive releases rather than one frozen model. The fixed basket is the reliable signal, not any single row. |
 | 5 | Serving precision, uptime & jurisdiction | OpenRouter public API | `observed` | weekly (automated) | Throughput and latency are served only to authenticated callers; they are present when the snapshot was refreshed with an API key. They are measured on multi-tenant gateway traffic at an unknown batch size and context length, so they describe how fast the API side is — they are NOT a like-for-like substitute for a self-host throughput estimate. Uptime is as observed through their gateway, not a provider SLA. |
 | 6 | Second-source price agreement | LiteLLM feed vs OpenRouter, compared by us | `derived` | weekly (bounded by the OpenRouter snapshot) | The two feeds sample different provider sets, so some disagreement is expected. A large gap means the price is uncertain — not that one feed is wrong. |
-| 7 | GPU purchase price & node cost | Vendor and reseller street pricing | `published` | manual, dated | Purchase prices vary hugely by volume, region and vendor relationship. Node cost is an allocation, not a quote. |
+| 7 | GPU purchase price & node cost | Vendor and reseller street pricing | `published` | manual, dated | Purchase prices vary hugely by volume, region and vendor relationship. Node cost is an allocation, not a quote. The term that capex is spread over is NOT part of this layer — street pricing says nothing about amortisation, so `amortMonths` is graded under Operations labour & own-fleet defaults instead. |
 | 8 | Model specifications | Model cards, provider documentation and release announcements | `published` | manual, per catalog review | A hand-maintained table goes stale between reviews. Knowledge cutoffs in particular are often unpublished and are best-effort. |
 | 9 | Serving throughput (tokens/sec) | Published vLLM / SGLang serving benchmarks | `published` | manual, dated | These are benchmarks someone else ran, not measurements we made — and throughput swings ~100x across batch sizes, so they assume a throughput-optimised configuration at high concurrency. Very large MoE models needing many GPUs purely to hold expert weights (DeepSeek V3) run far slower than this predicts; that case is flagged rather than fitted, on a single data point. |
-| 10 | Capability tier | Editorial, informed by public benchmark reporting | `estimate` | manual, dated | NOT A BENCHMARK SCORE, and the only number here without a dated feed behind it. The industry reference (Artificial Analysis Intelligence Index) is not openly redistributable, and the open HuggingFace leaderboard is archived and covers no closed models — so nothing available ranks this catalog end to end. Treat a one-tier gap as noise. |
+| 10 | Capability tier | Editorial, informed by public benchmark reporting | `estimate` | manual, dated | NOT A BENCHMARK SCORE, and one of the two layers here with no dated feed behind it — the other being Operations labour & own-fleet defaults. The industry reference (Artificial Analysis Intelligence Index) is not openly redistributable, and the open HuggingFace leaderboard is archived and covers no closed models — so nothing available ranks this catalog end to end. Treat a one-tier gap as noise. |
 | 11 | Data-control options (ZDR, dedicated, in-region) | Provider policies and documentation | `published` | manual, dated | ZDR terms differ materially between providers, and between self-serve and negotiated agreements. This is a map of the options, not a compliance opinion — read the policy for the provider you would actually use. |
-| 12 | Regional power & colocation costs | IEA Electricity 2025; CBRE / CPG 2025; Cushman & Wakefield India H1 2025 | `published` | manual, dated | Electricity benchmarks represent large industrial customers, not every local tariff. Colocation values are market asking-rent benchmarks; derived midpoints are not direct quotes. |
-| 13 | Routing split defaults | Published routing research (RouteLLM and successors) | `published` | manual, dated | Directional defaults, not a measurement of YOUR traffic. Reported hard-shares span roughly 14–40% depending on task and router. Routing cost itself is not modelled at all. |
-| 14 | Cache & batch discounts | Provider published rates (via the LiteLLM feed) + provider documentation | `observed` | every 6 hours | Cache modelling is simple: input tokens only, no cache-WRITE premium and no TTL expiry. Real savings depend on how much of your prompt is genuinely reused. |
+| 12 | Regional power & colocation costs | IEA Electricity 2025; CBRE / CPG 2025; Cushman & Wakefield India H1 2025 | `published` | manual, dated | Electricity benchmarks represent large industrial customers, not every local tariff. Colocation values are market asking-rent benchmarks; derived midpoints are not direct quotes. The shipped defaults are not themselves presets: $0.12/kWh and $150/kW·month sit outside the regional table (US colocation is $200, Paris $167.5, Chennai $91.8), so a reader who never picks a region is priced on a round number rather than on a benchmark. |
+| 13 | Operations labour & own-fleet defaults | None. Our own defaults, chosen by us. | `estimate` | manual, dated | ASSUMED, NOT MEASURED, and load-bearing. docs/architecture.md §7 records staffing as roughly 86% of the headline self-host-versus-API gap (#58); at this calculator’s own defaults it is nearer 2% of the self-host bill. Both can be true — they are different workloads — and that spread is the point: the term that can carry the verdict is the one with no evidence behind it. `amortMonths: 36` is a financing assumption wearing a technical label, and no cost of capital is modelled, so a dollar in month 36 counts as a dollar today. Put your own numbers in. |
+| 14 | Routing split defaults | Published routing research (RouteLLM and successors) | `published` | manual, dated | Directional defaults, not a measurement of YOUR traffic. Reported hard-shares span roughly 14–40% depending on task and router. Routing cost itself is not modelled at all. |
+| 15 | Cache & batch discounts | Provider published rates (via the LiteLLM feed) + provider documentation | `observed` | every 6 hours | Cache modelling is simple: input tokens only, no cache-WRITE premium and no TTL expiry. Real savings depend on how much of your prompt is genuinely reused. |
 
 ### Declared gaps
 

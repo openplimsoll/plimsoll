@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react'
-import { SOURCE_LAYERS, KNOWN_GAPS, CREDITS, CONFIDENCE_META } from './sources.js'
+import { SOURCE_LAYERS, KNOWN_GAPS, CREDITS, CONFIDENCE_META, OPS_LABOUR_AS_OF } from './sources.js'
 import { pricedModels, gpuRentalProvenance, QUALITY_BASIS, CAPEX_AS_OF } from './hwdata.js'
 
 // Which grades mean "this number came from a dated feed", by the registry's own
@@ -49,6 +49,10 @@ export function liveStatus({ feed, gpuFeed, history, coverage }) {
     'model-specs': { ok: null, text: 'Hand-maintained · refreshed against the live feed' },
     throughput: { ok: true, text: 'Fitted to third-party benchmarks · not measured in-house' },
     capability: { ok: false, text: `Editorial · as of ${QUALITY_BASIS.asOf} · not a benchmark` },
+    // ok:false, like capability, because an estimate is not a green light. The date
+    // comes from the registry rather than from this file so the page cannot claim a
+    // review that did not happen.
+    'ops-labour': { ok: false, text: `Our own defaults · as of ${OPS_LABOUR_AS_OF} · no source` },
 'operating-costs': {
   ok: true,
   text: 'Published regional electricity and colocation benchmarks · 2024–2025'

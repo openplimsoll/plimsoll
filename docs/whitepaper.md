@@ -103,8 +103,8 @@ that decision. Enter your workload; it sizes the fleet, prices both sides agains
 public feeds, and shows the break-even.
 
 Unlike the spreadsheets circulating internally, **every number carries its
-provenance** — fourteen data layers, each graded `measured`, `derived`, `published` or
-`estimate`, with the one estimate labelled as such. Code, data and method are public,
+provenance** — fifteen data layers, each graded `measured`, `observed`, `derived`,
+`published` or `estimate`, with the two estimates labelled as such. Code, data and method are public,
 every figure regenerates from a committed script, and the accompanying paper records
 every correction, including several that weakened its own conclusions.
 

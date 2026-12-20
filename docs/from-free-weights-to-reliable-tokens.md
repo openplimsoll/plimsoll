@@ -214,7 +214,7 @@ Single-stream decode is bandwidth-bound: one user's tokens are limited by how fa
 
 ## 4. Method and provenance
 
-Fourteen data layers, each graded by how directly a claim traces to a record. Appendix A gives the complete table with sources and limitations.
+Fifteen data layers, each graded by how directly a claim traces to a record. Appendix A gives the complete table with sources and limitations.
 
 | Grade | Definition | Count |
 |---|---|---|
@@ -787,9 +787,10 @@ Served live at `GET /api/sources`, so that this table and the machine-readable c
 | A-7 | GPU purchase price and node cost | Vendor and reseller street pricing [10] | Manual, dated constant | **published** | manual | Varies by volume, region and vendor relationship; node cost is an allocation |
 | A-8 | Model specifications | Model cards and provider documentation [12] | Hand-maintained catalogue | **published** | per review | Stales between reviews; knowledge cutoffs frequently unpublished |
 | A-9 | Serving throughput | Published vLLM and SGLang benchmarks [2][3][17] | Fitted scaling factors; anchors committed | **published** | manual | Third-party benchmarks; ~100× variation with batch size; no batch or context term |
-| A-10 | Capability tier | Editorial, informed by public reporting [13] | Coarse 1–4 classification | **estimate** | manual | Not a benchmark score; the only layer without a dated feed |
+| A-10 | Capability tier | Editorial, informed by public reporting [13] | Coarse 1–4 classification | **estimate** | manual | Not a benchmark score; one of the two layers without a dated feed |
 | A-11 | Data-control options | Provider policies and documentation [8][11] | Manual, dated | **published** | manual | Terms differ by provider and between self-serve and negotiated agreements |
-| A-12 | Power, space and staffing | Public energy statistics [14]; colocation market ranges | Manual, dated defaults | **published** | manual | Single global defaults; staffing is a user assumption with no claimed provenance |
+| A-12 | Power and space | Public energy statistics [14]; colocation market ranges | Manual, dated defaults | **published** | manual | Single global defaults, and the shipped defaults are not themselves presets: $0.12/kWh and $150/kW·month sit outside the regional table |
+| A-15 | Operations labour and own-fleet defaults | None; our own defaults | Manual, dated | **estimate** | manual | Staffing, overhead, PUE and the amortisation term are assumed, not measured; staffing alone is ~86% of the headline gap, and no cost of capital is modelled |
 | A-13 | Routing split defaults | Published routing research [15] | Directional defaults | **published** | manual | Not a measurement of a specific workload; reported hard-shares span ~14–40% |
 | A-14 | Cache and batch discounts | Provider published rates [5][16] | Feed rates with provider documentation | **observed** | 6h | Input tokens only; no cache-write premium; no TTL expiry |
 
