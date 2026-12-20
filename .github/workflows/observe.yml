@@ -62,12 +62,25 @@ jobs:
         run: |
           git config user.name  'github-actions[bot]'
           git config user.email 'github-actions[bot]@users.noreply.github.com'
-          if git diff --quiet -- data/observations; then
+          # Stage first, then ask what changed. `git diff` reports on TRACKED files
+          # only, so on the first run of a month — when observe.mjs writes a brand-new
+          # data/observations/<source>/YYYY-MM.jsonl — the old gate saw nothing,
+          # printed "Nothing appended" and exited 0 with the day's rows still sitting
+          # on the runner's disk. `git add` never ran. Nineteen days were collected and
+          # thrown away that way, every run reporting success, and observe:check stayed
+          # green because it validates what is present and cannot see what is absent.
+          #
+          # `--cached` asks the index, which is exactly the set `git commit` will write,
+          # so the gate and the commit can no longer disagree about what changed.
+          git add -A -- data/observations
+          if git diff --cached --quiet -- data/observations; then
             echo 'Nothing appended — no source moved and no digest was due.'
             exit 0
           fi
-          moved=$(git diff -- data/observations | grep -c '^+.*"k":"obs"' || true)
-          git add data/observations
+          # Counts added obs rows in a staged diff. A brand-new month file arrives as
+          # all-additions, so every row in it is counted, which is correct: they were
+          # all appended by this run.
+          moved=$(git diff --cached -- data/observations | grep -c '^+.*"k":"obs"' || true)
           git commit -m "chore(data): daily observation — ${moved} value(s) moved
 
           Automated by .github/workflows/observe.yml"

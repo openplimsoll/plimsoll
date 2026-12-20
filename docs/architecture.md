@@ -169,7 +169,7 @@ the same failure as one that re-derives its own *arithmetic*.
 
 ```
    every pull request
-   ├── test (node 20/22/24) ....... 327 tests, 33 files
+   ├── test (node 20/22/24) ....... 337 tests, 34 files
    ├── published figures unchanged  regenerates the paper, diffs the transcript
    ├── committed data is sane ..... snapshots valid, log append-only,
    │                                offline fallback still prices the catalogue
