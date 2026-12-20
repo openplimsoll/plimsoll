@@ -90,6 +90,14 @@ function gitEnv(home) {
 const git = (cwd, home, args) =>
   execFileSync('git', args, { cwd, encoding: 'utf8', env: gitEnv(home) }).trim()
 
+// The remote is read by ref, never through its HEAD. `git init --bare` points HEAD at
+// whatever that git's init.defaultBranch says, which is not necessarily the branch
+// anything was pushed to: on the runner the bare repo's HEAD was `master` while the
+// pushed branch was `main`, and `git log -1` answered "your current branch 'master'
+// does not have any commits yet" for a repository that had just received one. It
+// passed on the author's machine, where the default happened to agree.
+const REMOTE_LOG = ['log', '-1', '--format=%s', 'refs/heads/main']
+
 const row = (t, id, v, was) =>
   JSON.stringify(was === undefined
     ? { k: 'obs', t, id, v, first: true }
@@ -106,7 +114,11 @@ function runCommitStep(write) {
 
   mkdirSync(repo)
   git(home, home, ['init', '--bare', '-q', remote])
-  git(repo, home, ['-c', 'init.defaultBranch=main', 'init', '-q'])
+  git(repo, home, ['init', '-q'])
+  // Named explicitly rather than left to init.defaultBranch, which depends on the git
+  // version and on a global config this deliberately cannot read. The bare remote's
+  // own HEAD is left alone and read by ref below, for the same reason.
+  git(repo, home, ['symbolic-ref', 'HEAD', 'refs/heads/main'])
 
   // Last month's log, committed — the state the runner checks out.
   const november = join(repo, 'data', 'observations', 'gpu-prices')
@@ -118,6 +130,12 @@ function runCommitStep(write) {
     'commit', '-q', '-m', 'seed'])
   git(repo, home, ['remote', 'add', 'origin', remote])
   git(repo, home, ['push', '-q', '-u', 'origin', 'main'])
+
+  // The fixture checks itself. Three assertions below read this repository, and a
+  // harness that quietly built the wrong thing would fail in one of them instead of
+  // here, which is a long way from the cause.
+  assert.equal(git(repo, home, ['rev-parse', '--abbrev-ref', 'HEAD']), 'main')
+  assert.equal(git(remote, home, REMOTE_LOG), 'seed', 'the fixture never pushed its seed commit')
 
   write(join(repo, 'data', 'observations'))
 
@@ -132,7 +150,7 @@ function runCommitStep(write) {
     tracked: git(repo, home, ['ls-files', '--', 'data/observations']).split('\n').filter(Boolean),
     // What the remote actually received. A commit that is never pushed is as lost as
     // one that is never made.
-    pushed: git(remote, home, ['log', '-1', '--format=%s'])
+    pushed: git(remote, home, REMOTE_LOG)
   }
 }
 
