@@ -4,13 +4,13 @@
 the identical weights from a neocloud?** plimsoll answers that for your workload,
 and shows every number's source and confidence.
 
-**[Try it → plimsoll.onrender.com](https://plimsoll.onrender.com)** · **[Read the paper → PDF](https://plimsoll.onrender.com/paper.pdf)** · [DOI](https://doi.org/10.5281/zenodo.24516238)
+**[Try it → plimsoll.onrender.com](https://plimsoll.onrender.com)** · **[Read the paper → PDF](https://plimsoll.onrender.com/paper.pdf)** · [DOI](https://doi.org/10.5281/zenodo.24516237)
 
 [![CI](https://github.com/openplimsoll/plimsoll/actions/workflows/ci.yml/badge.svg)](https://github.com/openplimsoll/plimsoll/actions/workflows/ci.yml)
 [![CodeQL](https://github.com/openplimsoll/plimsoll/actions/workflows/codeql.yml/badge.svg)](https://github.com/openplimsoll/plimsoll/actions/workflows/codeql.yml)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/openplimsoll/plimsoll/badge)](https://scorecard.dev/viewer/?uri=github.com/openplimsoll/plimsoll)
 [![Weekly data refresh](https://github.com/openplimsoll/plimsoll/actions/workflows/refresh-data.yml/badge.svg)](https://github.com/openplimsoll/plimsoll/actions/workflows/refresh-data.yml)
-[![DOI](https://img.shields.io/badge/DOI-10.5281%2Fzenodo.24516238-blue)](https://doi.org/10.5281/zenodo.24516238)
+[![DOI](https://img.shields.io/badge/DOI-10.5281%2Fzenodo.24516237-blue)](https://doi.org/10.5281/zenodo.24516237)
 [![License: Apache 2.0](https://img.shields.io/badge/code-Apache%202.0-blue.svg)](LICENSE)
 [![Content: CC BY 4.0](https://img.shields.io/badge/paper%20%26%20data-CC%20BY%204.0-lightgrey.svg)](LICENSE-CONTENT)
 
@@ -87,7 +87,7 @@ and needs no credentials.
 ```
 Sudharshan, H. (2026). From Free Weights to Reliable Tokens: the ten layers of
 open-model inference, and the discipline forming around them. Zenodo.
-https://doi.org/10.5281/zenodo.24516238
+https://doi.org/10.5281/zenodo.24516237
 ```
 
 Also on [ResearchGate](https://www.researchgate.net/publication/418182462) ·
@@ -158,7 +158,7 @@ DOI survives the URL moving, which a deployment host does not:
 
 > Sudharshan, H. *From Free Weights to Reliable Tokens: the ten layers of
 > open-model inference, and the discipline forming around them.* Working paper.
-> DOI: [10.5281/zenodo.24516238](https://doi.org/10.5281/zenodo.24516238)
+> DOI: [10.5281/zenodo.24516237](https://doi.org/10.5281/zenodo.24516237)
 
 [`CITATION.cff`](CITATION.cff) carries machine-readable metadata, and GitHub's
 "Cite this repository" button generates BibTeX and APA from it.

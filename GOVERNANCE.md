@@ -12,7 +12,7 @@ main way it could go wrong.
 Open to pull requests from anyone, including ones that prove it wrong. Decisions are
 technical and are settled by evidence: a number is right or it is not.
 
-**The paper** — [*From Free Weights to Reliable Tokens*](https://doi.org/10.5281/zenodo.24516238),
+**The paper** — [*From Free Weights to Reliable Tokens*](https://doi.org/10.5281/zenodo.24516237),
 a published argument under a named author with a DOI. Corrections are welcome and
 credited; its prose and its argument are the author's. A paper whose claims are
 edited by committee is not a paper, and a DOI'd record cannot be quietly rewritten.

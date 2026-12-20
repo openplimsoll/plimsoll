@@ -847,14 +847,16 @@ Each carries the same grade the data does. **Computed** means the tool calculate
 
 ## How to cite
 
-The paper, the calculator and the dataset are archived together on Zenodo with a
-versioned DOI. Cite the DOI: it is permanent and version-specific, where a URL is
-neither.
+The paper, the calculator and the dataset are archived on Zenodo. Zenodo mints two
+DOIs: one pinned to a single deposit, and one — the concept DOI — that resolves to
+whichever version is newest. Cite the concept DOI. It is permanent where a URL is
+not, and because this paper has been corrected against itself three times, a reader
+arriving at the newest version is the point.
 
 ```
 Sudharshan, H. (2026). From Free Weights to Reliable Tokens: the ten layers of
 open-model inference, and the discipline forming around them. Zenodo.
-https://doi.org/10.5281/zenodo.24516238
+https://doi.org/10.5281/zenodo.24516237
 ```
 
 ```bibtex
@@ -864,8 +866,8 @@ https://doi.org/10.5281/zenodo.24516238
                open-model inference, and the discipline forming around them}},
   year      = {2026},
   publisher = {Zenodo},
-  doi       = {10.5281/zenodo.24516238},
-  url       = {https://doi.org/10.5281/zenodo.24516238},
+  doi       = {10.5281/zenodo.24516237},
+  url       = {https://doi.org/10.5281/zenodo.24516237},
   note      = {Working paper. Calculator: https://plimsoll.onrender.com}
 }
 ```

@@ -16,10 +16,13 @@ authors:
 # https://zenodo.org/api/records/24516238 (conceptdoi) and DataCite's HasVersion
 # relation on ...237, not inferred from the numbering.
 #
-# Everywhere else in this repository still cites the version DOI, including the
-# paper itself and a test that pins it. Changing that is one deliberate PR and is
-# tracked in docs/foundation-readiness.md; listing both here is the half that can
-# be done without touching the paper's prose.
+# Everywhere else in this repository used to cite the version DOI — the README
+# badge, the licence files, the app's "Cite (DOI)" link, the paper's own how-to-cite
+# block, and a test that pinned it. They now cite the concept DOI, and
+# test/paper-consistency.test.js fails on any new occurrence of the version DOI that
+# is not one of a handful of sites naming it as the v1 pin. The remaining honest
+# uses of ...238 are here, in that allow list, and in docs/foundation-readiness.md,
+# which records the finding.
 identifiers:
   - type: doi
     value: '10.5281/zenodo.24516237'
@@ -99,7 +102,7 @@ references:
         family-names: Sudharshan
     year: 2026
     notes: >-
-      Working paper, https://doi.org/10.5281/zenodo.24516238. Full text at docs/from-free-weights-to-reliable-tokens.md and served at
+      Working paper, https://doi.org/10.5281/zenodo.24516237. Full text at docs/from-free-weights-to-reliable-tokens.md and served at
       https://plimsoll.onrender.com/paper.md
   # The range here is the PINNED copy's, deliberately. server/price-history.json is
   # rebuilt from git on every refresh, so its window slides and old points drop off

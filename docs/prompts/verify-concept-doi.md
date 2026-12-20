@@ -3,6 +3,15 @@
 Paste into a session that has the paper context. It is written to be answerable from
 the Zenodo record page plus the repository, with no guessing.
 
+**Answered, December 2026.** `https://zenodo.org/api/records/24516238` reports
+`"doi": "10.5281/zenodo.24516238"` and `"conceptdoi": "10.5281/zenodo.24516237"`, so
+`...238` is v1's **version** DOI and `...237` is the concept DOI. Every citation in
+the repository now points at `...237`. Question 3 stands unresolved and cannot be
+fixed retroactively: the deposited PDF prints `...238` inside it, so copies already
+downloaded carry the version DOI whatever this repository says. The prompt is kept
+because the method — read it off the record, never off the numbering — is the part
+worth repeating at the next deposit.
+
 ---
 
 I need to settle one thing about the Zenodo deposit for my paper, because getting it
