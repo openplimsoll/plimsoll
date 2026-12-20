@@ -261,16 +261,16 @@ This is the central empirical claim, and it is what the decomposition predicts: 
 
 The table above answers one workload. Reporting a single break-even from a single workload implies a universality the data does not support, so this section varies the workload shape while holding everything else fixed — same model, same precision, same hardware, and the **same 500 million billable tokens per day** in every row.
 
-| Workload | Context | Prefix reuse | Concurrency | Work per billable token | Fleet | $/1M | vs API |
-|---|---|---|---|---|---|---|---|
-| Interactive chat | 2,000 | 20% | 138 | 0.34 | 3 | $0.51 | **2.0×** |
-| Batch / offline | 3,000 | 25% | 39 | 0.26 | 2 | $0.42 | **1.7×** |
-| RAG / search | 8,000 | 35% | 31 | 0.12 | 3 | $0.51 | **2.4×** |
-| Agentic / tool loops | 16,000 | 70% | 23 | 0.08 | 3 | $0.51 | **2.4×** |
-| Coding assistant | 12,000 | 50% | 77 | 0.20 | 5 | $0.69 | **3.0×** |
-| Reasoning / long generation | 6,000 | 15% | 351 | 0.75 | 20 | $2.09 | **6.0×** |
+| Workload | Context | Prefix reuse | Concurrency | Work per billable token | Fleet | Bound by | $/1M | vs API |
+|---|---|---|---|---|---|---|---|---|
+| Interactive chat | 2,000 | 20% | 138 | 0.34 | 3 | VRAM | $0.51 | **2.0×** |
+| Batch / offline | 3,000 | 25% | 39 | 0.26 | 2 | VRAM | $0.42 | **1.7×** |
+| RAG / search | 8,000 | 35% | 31 | 0.12 | 3 | VRAM | $0.51 | **2.4×** |
+| Agentic / tool loops | 16,000 | 70% | 23 | 0.08 | 3 | VRAM | $0.51 | **2.4×** |
+| Coding assistant | 12,000 | 50% | 77 | 0.20 | 5 | VRAM | $0.69 | **3.0×** |
+| Reasoning / long generation | 6,000 | 15% | 351 | 0.75 | 20 | throughput | $2.09 | **6.0×** |
 
-*Llama 3.3 70B at fp8. Shapes are illustrative defaults, not measurements of anyone's traffic; every field is editable in the tool.*
+*Llama 3.3 70B at fp8. Shapes are illustrative defaults, not measurements of anyone's traffic; every field is editable in the tool. The "bound by" column says which layer chose each fleet — §6.1 explains why that distinction changes how much the throughput model's weakness matters, and the one row it sizes is also the most expensive.*
 
 ![Horizontal bars of self-host cost as a multiple of the API price for six workload shapes, rising from 1.7 for batch work to 6.0 for reasoning.](figures/figure-workload-shape.svg)
 
@@ -376,6 +376,31 @@ Two consequences for this tool, both against it. The same source notes that beyo
 | Excluded: cross-harness, batch 64, single GPU | 1 | **12.18×** |
 
 **Resolution.** One model, one precision, tensor-parallel degrees of 1, 2, 4 and 8, on identical hardware at a fixed batch size, with interconnect topology recorded. Approximately five dollars of rented H100 time.
+
+### 6.1 Where this weakness binds, and where it does not
+
+If throughput is the least-evidenced layer in this paper, how much of the headline rests on it? The question has a checkable answer, and the answer is narrower than the weaknesses above imply.
+
+A fleet here is `replicas × GPUs per replica`, and the two factors come from different layers. VRAM fit sets the width of a replica; the throughput model sets how many replicas peak demand needs. The product does not say which one moved, and the calculator and this paper both reported the product alone. At the configuration this paper publishes, it is the first: **every row of §5's cost table runs a single replica.** The fleet is the number of cards the weights and their KV cache have to occupy, and not one card more.
+
+| Requests/day | Fleet | VRAM floor | Replicas | Bound by |
+|---|---|---|---|---|
+| **200,000** | **3** | **3** | **1** | **VRAM** |
+| 400,000 | 6 | 3 | 2 | throughput |
+| 1,000,000 | 15 | 3 | 5 | throughput |
+| 2,000,000 | 27 | 3 | 9 | throughput |
+
+*Llama 3.3 70B at fp8, this paper's own workload shape scaled by volume. The regime changes at **230,543 requests a day**, 1.15× the published volume. Generated as Table 9 by `scripts/paper-figures.mjs`.*
+
+**On the floor, error in the throughput layer is one-sided.** A fleet sitting on its VRAM floor cannot shrink. If the hardware delivers more tokens per second than this model predicts, the published fleet does not change, because three cards is already the fewest that will hold the replica — the generated table shows the fleet flat at 3 for a throughput model ten times better. Only a shortfall costs anything, and it has to exceed the **15.3%** of headroom on that one replica before a second appears, at which point the fleet doubles in a single step.
+
+That direction matters, because it is the direction this paper already suspects. The Ornn comparison above and the batch-size caveat in §10 both argue that this tool's throughput is optimistic rather than pessimistic. An optimistic throughput model, in this regime, makes the published self-host cost too *low* and therefore the gap against the neocloud too *small*. The headline understates its own argument rather than inflating it.
+
+**Above the boundary the ordering inverts.** At a million requests a day the fleet is five replicas, throughput sets all of it, and the same model error passes through in both directions at roughly one for one. A reader at that volume is relying on the weakest input in this work; a reader at the published volume is not.
+
+**This is an addition, not a retraction.** No claim in §5, §6 or §10 is withdrawn and no published figure moves. What was missing was the distinction itself: a reader could not tell, from a fleet size, whether the layer this paper calls its weakest was behind it. The constraint is now reported wherever the fleet size is — as Table 9 in the generated transcript, as `selfHost.boundBy` on `/api/decide`, and beside the fleet figure in the calculator — so it is read rather than inferred from two numbers that happen to be equal.
+
+Three qualifications, so this is not read as more than it is. It is a property of **this** model's arithmetic, not an independent finding about serving: it says where the paper's own weakest input is load-bearing, and it would say something different under a cost model that sized fleets differently. The boundary moves with the workload shape, because context length and concurrency drive KV and therefore the VRAM floor — §5.2's reasoning-heavy shape is throughput-bound at the same token volume where the chat shape is not, which the workload table of §5.1 shows (the transcript names the constraint in both). And a floored fleet is not a *cheap* fleet: it is the regime in which capacity is bought and left idle, which is §5.1's subject, not a reprieve from it.
 
 **Replica sizing.** Earlier drafts sized a replica as `params × bytes-per-param × 1.3` — a flat 30% allowance for KV cache and activations. That constant read no context length, no concurrency and no attention architecture; it was wrong at this tool's own anchor configuration, wrong by an order of magnitude at the context lengths the catalogue advertises, and — because it scaled with *weight* bytes — it perversely shrank the KV budget when a model was quantised.
 
@@ -500,6 +525,8 @@ Two observations follow, and both extend the paper's argument rather than qualif
 **Concerning the decomposition.** The partition is defensible but not unique; §2.1 identifies where boundaries are arguable. Orthogonality is asserted rather than demonstrated — precision and KV cache interact, and fleet and reliability share personnel. A stronger treatment would establish independence.
 
 **Concerning the evidence.** The throughput data behind the model is second-hand: ten of eleven anchors originate from one published run [2], with five points genuinely held out. The parallelism claim is a modelling assumption. Throughput varies by approximately 100× with batch size and the model carries no batch term. Serving precision is observed for 18 of 55 models; 37 are not observed (2 from model cards, 35 from a release-generation heuristic).
+
+*How much of this paper rests on that layer is now bounded rather than left open.* §6.1 shows that the configuration behind every figure in §5's cost table sits on its VRAM floor, where a throughput error can only run against this paper's own argument and has 15.3% of headroom before it moves the fleet at all — and that the fleet becomes throughput-bound above roughly 230,000 requests a day of this shape, where the same error passes through in both directions. The weakness is unchanged; what is new is knowing which readers it reaches.
 
 *The batch-size gap now has a measurement attached, and it does not close the gap.* Two in-house sweeps of Qwen3-0.6B at fp16 under vLLM 0.34.0, on an RTX A4000 and an RTX 4060 Ti, give **11.0× and 10.6× respectively between concurrency 1 and 32** — and the two curves agree on *shape* to 4.7% while differing on *level* by 26.9%. That distinction is the useful part: the scaling behaves close to a property of the serving stack, the level like a property of the card, and this model represents neither. The cost of the span is also visible — 11× the throughput arrives with roughly 6× the time to first token (17 ms → 101 ms median, p99 332 ms).
 

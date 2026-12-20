@@ -12,7 +12,7 @@ import { readFileSync } from 'node:fs'
 import { MODELS, pricedGpus, pricedModels, servingPrecisionFor } from '../client/src/hwdata.js'
 import { modelEconomics, deriveWorkload, decomposeCost, vramNeed, gpusNeeded,
          vramBreakdown, WORKLOAD_SHAPES, decodeEquivalentTokens, kvBytesPerToken,
-         deriveConcurrency } from '../client/src/hwcalc.js'
+         deriveConcurrency, gpusForDemand, BINDING_CONSTRAINT, DEFAULT_SERVING } from '../client/src/hwcalc.js'
 import { BENCHMARKS, throughputFor } from '../client/src/throughput.js'
 import { servingPrecisionMap } from '../server/openrouter.js'
 import { getPrices } from '../server/prices.js'
@@ -71,7 +71,7 @@ console.log(`staffing $${CFG.personnelMonthly}/mo · overhead ${CFG.overheadPct}
 
 // ---- TABLE 1: cost multiple, at served precision, floor AND loaded ------------
 hr('TABLE 1 — cost vs neocloud, at the precision providers actually serve')
-console.log('model                served  TPT  VRAM   fleet   floor$  floor×   loaded$  loaded×  verdict')
+console.log('model                served  TPT  VRAM   fleet   floor$  floor×   loaded$  loaded×  verdict   bound by')
 const PICKS = ['qwen3-30b-a3b', 'gemma4-31b', 'llama-70b', 'gpt-oss-120b', 'deepseek-v3']
 for (const id of PICKS) {
   const m = priced.find((x) => x.id === id); if (!m) { console.log(`  ${id}: not priced`); continue }
@@ -83,7 +83,8 @@ for (const id of PICKS) {
     `${m.label.padEnd(20)} ${sp.id.padEnd(6)} ${String(tpt).padStart(3)}  ` +
     `${String(vramNeed(m, sp.id)).padStart(4)}GB ${String(e.numGpus).padStart(4)}gpu ` +
     `${f2(d.floor.per1M).padStart(7)} ${f2(d.floor.multipleOfNeocloud).padStart(6)}× ` +
-    `${f2(e.selfHostPer1M).padStart(8)} ${f2(e.ratio).padStart(7)}×  ${e.winsSelfHost ? 'SELF-HOST' : 'neocloud'}`
+    `${f2(e.selfHostPer1M).padStart(8)} ${f2(e.ratio).padStart(7)}×  ${(e.winsSelfHost ? 'SELF-HOST' : 'neocloud').padEnd(9)} ` +
+    `${BINDING_CONSTRAINT[e.binding].label}`
   )
 }
 console.log('\nfloor = bare compute at 100% utilisation, nobody paid, no overhead, no idle.')
@@ -230,7 +231,7 @@ const sm = priced.find((x) => x.id === SHAPE_MODEL)
 const smPrec = servingPrecisionFor(sm, SP[SHAPE_MODEL]).id
 const DAILY_BILLABLE = 500e6   // held constant so only SHAPE varies
 console.log(`${sm.label} at ${smPrec}, ${(DAILY_BILLABLE / 1e6).toFixed(0)}M billable tokens/day in every row.\n`)
-console.log('workload              ctx   reuse  conc  work/tok  GPUs    $/1M   vs API  verdict')
+console.log('workload              ctx   reuse  conc  work/tok  GPUs    $/1M   vs API  verdict    bound by')
 const shapeRows = []
 for (const w of WORKLOAD_SHAPES) {
   const perReq = w.avgIn + w.avgOut
@@ -246,7 +247,8 @@ for (const w of WORKLOAD_SHAPES) {
     `${w.label.padEnd(21)} ${String(w.ctxTokens).padStart(5)} ${(Math.round(w.prefixReuse * 100) + '%').padStart(6)} ` +
     `${String(conc).padStart(5)} ${e.workFactor.toFixed(3).padStart(9)} ` +
     `${String(e.numGpus).padStart(5)} ${('$' + e.selfHostPer1M.toFixed(2)).padStart(7)} ` +
-    `${(e.ratio.toFixed(1) + 'x').padStart(7)}  ${e.winsSelfHost ? 'SELF-HOST' : 'neocloud'}`
+    `${(e.ratio.toFixed(1) + 'x').padStart(7)}  ${(e.winsSelfHost ? 'SELF-HOST' : 'neocloud').padEnd(9)}  ` +
+    `${BINDING_CONSTRAINT[e.binding].label}`
   )
 }
 const ratios = shapeRows.map((r) => r.e.ratio)
@@ -294,4 +296,80 @@ const distinct = (f) => Object.values(orSnap.endpoints)
 console.log(`served at more than one precision:      ${distinct('quantization')} of ${epModels} models`)
 console.log(`providers disagreeing on context length: ${distinct('contextLength')} of ${epModels} models`)
 console.log(`endpoints declaring no quantisation:     ${eps.filter((e) => !known(e.quantization)).length} of ${eps.length}`)
+console.log()
+
+// ---- TABLE 9: which layer chose the fleet, and where that changes -------------
+//
+// Every fleet figure above is `replicas × GPUs-per-replica`, and the two factors
+// come from different layers. The product does not say which one moved, and §6
+// says the throughput layer is the weakest evidence in this paper — so it matters
+// a great deal whether the configuration the paper publishes is actually sized by
+// it. This block answers that from the engine rather than from a reading of it.
+//
+// It is written so that it CANNOT report the convenient answer without the
+// evidence. The sweep prints both regimes or neither; the crossover is found by
+// bisecting the real sizing function; and the sensitivity column shows the fleet
+// at a throughput model k times better, which must be flat in one regime and not
+// in the other. A single-regime sweep would be the §6 failure all over again.
+hr('TABLE 9 — what chose the fleet, at the configuration this paper publishes')
+const BIND_MODEL = 'llama-70b'
+const bm = priced.find((x) => x.id === BIND_MODEL)
+const bmPrec = servingPrecisionFor(bm, SP[BIND_MODEL]).id
+// Throughput enters fleet sizing through exactly one quantity: peak work divided
+// by one replica's tokens/min. So a throughput model k times better is, for
+// sizing, the same demand divided by k — which is how the k column below is built
+// without touching throughput.js.
+const peakWorkAt = (dailyRequests) => {
+  const ww = deriveWorkload({ ...CFG, dailyRequests })
+  return ww.peakTokPerMin * decodeEquivalentTokens({
+    inTokens: 1 - ww.outputShare, outTokens: ww.outputShare, prefixReuse: 0
+  })
+}
+const fleetAt = (dailyRequests, k = 1) =>
+  gpusForDemand(bm, gpu, bmPrec, peakWorkAt(dailyRequests) / k, DEFAULT_SERVING)
+
+console.log(`${bm.label} at ${bmPrec}, ${CFG.avgTokensIn} in / ${CFG.avgTokensOut} out, peakiness ${CFG.peakiness}.`)
+console.log('Serving context is the default 1,024 ctx / 256 concurrent, as Table 1 uses.\n')
+console.log('req/day        fleet  VRAM floor  replicas  bound by')
+const SWEEP = [CFG.dailyRequests, 400000, 1000000, 2000000]
+for (const d of SWEEP) {
+  const f = fleetAt(d)
+  console.log(
+    `${d.toLocaleString('en-US').padStart(10)} ${String(f.numGpus).padStart(9)} ` +
+    `${String(f.floorVram).padStart(11)} ${String(f.replicas).padStart(9)}  ${BINDING_CONSTRAINT[f.binding].label}`
+  )
+}
+
+// The boundary, bisected against the sizing function itself.
+const published = fleetAt(CFG.dailyRequests)
+let lo = CFG.dailyRequests, hi = CFG.dailyRequests
+while (fleetAt(hi).binding === published.binding && hi < 1e9) hi *= 2
+if (fleetAt(hi).binding === published.binding) {
+  console.log('\nno change of regime anywhere in the scanned range — the sweep above proves nothing')
+} else {
+  while (hi - lo > 1) {
+    const mid = Math.floor((lo + hi) / 2)
+    if (fleetAt(mid).binding === published.binding) lo = mid; else hi = mid
+  }
+  const headroom = published.replicaTokMin / peakWorkAt(CFG.dailyRequests)
+  console.log(`\npublished configuration: ${published.numGpus} GPUs, ` +
+    `bound by ${BINDING_CONSTRAINT[published.binding].label}`)
+  console.log(`regime changes at ${hi.toLocaleString('en-US')} req/day ` +
+    `(${(hi / CFG.dailyRequests).toFixed(2)}× the published volume)`)
+  console.log(`headroom on the one replica: ${((headroom - 1) * 100).toFixed(1)}% — ` +
+    `the throughput model would have to be overstating by more than that before the fleet moves`)
+}
+
+console.log('\nfleet at a throughput model k times better (k>1 is the optimistic direction):')
+console.log('req/day        k=0.5  k=0.8   k=1  k=1.25   k=2   k=10   response')
+for (const d of SWEEP) {
+  const ks = [0.5, 0.8, 1, 1.25, 2, 10].map((k) => fleetAt(d, k).numGpus)
+  const [half, , one, , , ten] = ks
+  const response = ten < one ? 'two-sided' : half > one ? 'one-sided (floored above)' : 'flat'
+  console.log(`${d.toLocaleString('en-US').padStart(10)} ` +
+    ks.map((n) => String(n).padStart(6)).join('') + `   ${response}`)
+}
+console.log('\nAbove the floor the fleet moves with throughput in both directions. On it, only')
+console.log('a shortfall costs anything — an improvement cannot buy a fleet smaller than the')
+console.log('weights and their KV cache fit into.')
 console.log()

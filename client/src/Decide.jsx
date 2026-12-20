@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { GPUS, PRECISIONS, pricedGpus, pricedModels, servingPrecisionFor } from './hwdata.js'
-import { modelEconomics, apiPricing, decomposeCost, fmtGB, WORKLOAD_SHAPES } from './hwcalc.js'
+import { modelEconomics, apiPricing, decomposeCost, fmtGB, WORKLOAD_SHAPES, BINDING_CONSTRAINT } from './hwcalc.js'
 import { calculateEstimate } from './estimate.js'
 import { frontierModels } from './pricing.js'
 import Decomposition, { Levers } from './Decomposition.jsx'
@@ -35,7 +35,14 @@ function downloadEstimate(ctx) {
   const blob = new Blob([JSON.stringify({
     model: { id: model.id, label: model.label, params: model.params, licence: model.license },
     workload: { peakTokPerMin, dutyPct, monthlyTokens },
-    selfHost: { basis: mode, gpus: e.numGpus, monthlyUSD: e.selfHostMonthly, per1MUSD: e.selfHostPer1M, capexUSD: e.capex },
+    // `boundBy` travels with `gpus` because this file leaves the page. A fleet
+    // figure read out of a downloaded JSON has no rail beside it saying which
+    // layer picked it, and the two regimes carry different risk.
+    selfHost: {
+      basis: mode, gpus: e.numGpus, monthlyUSD: e.selfHostMonthly, per1MUSD: e.selfHostPer1M, capexUSD: e.capex,
+      boundBy: e.binding, boundByNote: BINDING_CONSTRAINT[e.binding].note,
+      replicas: e.replicas, gpusPerReplica: e.gpusPerReplica
+    },
     neocloud: { monthlyUSD: e.apiMonthly, effectivePer1MUSD: e.apiPer1M },
     breakEven: { dutyPct: e.breakEvenDuty > 1 ? null : e.breakEvenDuty * 100, tokensPerDay: Number.isFinite(e.breakEvenTokensPerDay) ? e.breakEvenTokensPerDay : null, paybackMonths: e.paybackMonths },
     secondSource: second || null,
@@ -51,6 +58,40 @@ function downloadEstimate(ctx) {
   a.download = `plimsoll-${model.id}.json`
   a.click()
   URL.revokeObjectURL(a.href)
+}
+
+// WHICH TERM LEADS THE EXPLANATION, AND WHAT IT IS ALLOWED TO SAY.
+//
+// This used to assert "personnel and idle dominate; the rental is the small part"
+// unconditionally. At the defaults personnel is ~2% and compute ~72%, so the page
+// contradicted the number printed directly above it. It now reads the largest term
+// out of the breakdown instead of claiming to know it in advance.
+//
+// The compute line then repeated the same mistake one level down: it went on to
+// say the fleet was large "because the weights have to fit, not because your
+// traffic demands it", which is true on a VRAM floor and false above it. On a
+// 140-GPU throughput-bound fleet the page told the reader the opposite of what had
+// sized it, three lines under a rail line saying so. The engine now reports which
+// layer bound the fleet, so this reads it rather than guessing.
+//
+// Exported and pure so the claim can be tested without a browser: a sentence that
+// is only correct in one regime is not catchable by a test that renders one page.
+export function gapLeadFor(e) {
+  const b = e.breakdown || {}
+  const total = e.selfHostMonthly || 0
+  const share = (v) => (total > 0 ? (v || 0) / total : 0)
+  const terms = [
+    { k: 'compute', pct: share(b.compute), title: 'The hardware is the cost here.',
+      body: `Renting or amortising ${e.numGpus} GPUs is ${(share(b.compute) * 100).toFixed(0)}% of the self-host bill — more than people, power and space combined. ` + (
+        e.binding === 'throughput'
+          ? `The fleet is large because your traffic needs ${e.replicas} replicas of it, so this figure rests on the fitted throughput model.`
+          : `The fleet is this size because the weights and their KV cache have to fit, not because your traffic demands it.`) },
+    { k: 'personnel', pct: share(b.personnel), title: 'People, not silicon, are the cost here.',
+      body: `Staffing is ${(share(b.personnel) * 100).toFixed(0)}% of the self-host bill. An inference engineer costs more per year than the hardware underneath them, and that line does not shrink when your traffic does.` },
+    { k: 'overhead', pct: share(b.overhead), title: 'Overhead dominates this configuration.',
+      body: `Everything that is not compute, power or space is ${(share(b.overhead) * 100).toFixed(0)}% of the bill.` }
+  ]
+  return terms.sort((x, y) => y.pct - x.pct)[0]
 }
 
 // Peak-to-average ratio presets. Peakiness and duty cycle are the same knob from
@@ -183,24 +224,7 @@ export default function Decide({ onNavigate, feed, gpuFeed, history, orInfo }) {
 
   const decomp = useMemo(() => decomposeCost(e), [e])
 
-  // This line used to assert "personnel and idle dominate; the rental is the small
-  // part" unconditionally. At these defaults personnel is ~2% and compute ~72%, so
-  // the page was contradicting the number printed directly above it. Read the
-  // largest term out of the breakdown instead of claiming to know it in advance.
-  const gapLead = useMemo(() => {
-    const b = e.breakdown || {}
-    const total = e.selfHostMonthly || 0
-    const share = (v) => (total > 0 ? (v || 0) / total : 0)
-    const terms = [
-      { k: 'compute', pct: share(b.compute), title: 'The hardware is the cost here.',
-        body: `Renting or amortising ${e.numGpus} GPUs is ${(share(b.compute) * 100).toFixed(0)}% of the self-host bill — more than people, power and space combined. The fleet is large because the weights have to fit, not because your traffic demands it.` },
-      { k: 'personnel', pct: share(b.personnel), title: 'People, not silicon, are the cost here.',
-        body: `Staffing is ${(share(b.personnel) * 100).toFixed(0)}% of the self-host bill. An inference engineer costs more per year than the hardware underneath them, and that line does not shrink when your traffic does.` },
-      { k: 'overhead', pct: share(b.overhead), title: 'Overhead dominates this configuration.',
-        body: `Everything that is not compute, power or space is ${(share(b.overhead) * 100).toFixed(0)}% of the bill.` }
-    ]
-    return terms.sort((x, y) => y.pct - x.pct)[0]
-  }, [e])
+  const gapLead = useMemo(() => gapLeadFor(e), [e])
 
   // The multiple is quoted against the neocloud bill, and modelEconomics returns
   // Infinity for it whenever that bill is zero — which is not bad input, because
@@ -471,6 +495,12 @@ export default function Decide({ onNavigate, feed, gpuFeed, history, orInfo }) {
         <Section title="Why this answer" note="The mechanism behind every block of this cost is on The chain. These are the two facts specific to your workload.">
           <ul className="src ws-full">
             <li><b>Peak sizes the hardware, duty sizes the bill.</b> You provision {e.numGpus} GPUs for your peak but only use them {dutyPct.toFixed(0)}% of the time. Idle capacity is usually the largest single term in the gap.</li>
+            <li>
+              <b>This fleet is {BINDING_CONSTRAINT[e.binding].label}.</b>{' '}
+              {e.binding === 'throughput'
+                ? <>Peak demand needs {e.replicas} replicas of {e.gpusPerReplica} GPU{e.gpusPerReplica > 1 ? 's' : ''}, so the fitted throughput model — the least-evidenced input here — is what sets the bill, and it moves it in both directions.</>
+                : <>One replica of {e.gpusPerReplica} GPU{e.gpusPerReplica > 1 ? 's' : ''} already covers your peak, so the fleet sits on a floor set by {e.binding === 'vram' ? 'what the weights and KV cache have to fit into' : 'needing at least one card'}. A better-than-modelled throughput cannot make it smaller — which means the weakest input in this tool can only be wrong against you here, not for you.</>}
+            </li>
             <li><b>{gapLead.title}</b> {gapLead.body}</li>
             {!model.commercial && <li><b>Licence matters.</b> {model.label} is non-commercial — legality, not cost, may decide this.</li>}
           </ul>
@@ -508,10 +538,19 @@ export default function Decide({ onNavigate, feed, gpuFeed, history, orInfo }) {
           <RailGroup title="Monthly cost">
             <LineItem
               label={`Self-host (${mode === 'own' ? 'owned' : 'rented'})`}
-              sub={<>{e.numGpus}× H100 · fixed 24×7 <ThroughputBadge /></>}
+              sub={<>{e.numGpus}× H100, {BINDING_CONSTRAINT[e.binding].short} · fixed 24×7 <ThroughputBadge /></>}
               value={money(e.selfHostMonthly)}
               strong={economicWinner === 'self'}
               tone={economicWinner === 'self' ? 'good' : null}
+            />
+            {/* The fleet figure above is a product of two layers, and which one
+                moved it decides how much the weakest input in this tool matters
+                here. A reader seeing "2× H100" should not have to work that out. */}
+            <LineItem
+              label="What chose the fleet"
+              sub={BINDING_CONSTRAINT[e.binding].note}
+              value={BINDING_CONSTRAINT[e.binding].label}
+              tone={e.binding === 'throughput' ? 'warn' : null}
             />
             <LineItem
               label="Neocloud API"

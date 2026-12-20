@@ -151,6 +151,32 @@ The measurements now price the trade-off directly: 11× the throughput cost roug
 
 **Grade:** stated gap. [Issue #38](https://github.com/openplimsoll/plimsoll/issues/38).
 
+## A-13 · The published configuration does not exercise the weakest layer
+
+Not an assumption but a property of the ones above, and it belongs here because it
+changes how much A-3 should worry a reader.
+
+A fleet is `replicas × GPUs per replica`. VRAM fit sets the second factor; the fitted
+throughput model of A-3 sets the first. At the configuration the paper publishes,
+**every row of Table 1 runs a single replica** — the fleet is exactly its VRAM floor,
+and the regime changes at **230,543 requests a day**, 1.15× the published volume.
+
+The consequence runs one way. A fleet on its VRAM floor cannot shrink, so a
+throughput model that *understates* the hardware costs nothing, and one that
+*overstates* it has **15.3%** of headroom before a second replica appears and the
+fleet doubles in a step. The directions this project already suspects — the ~4×
+optimism in A-3, the batch-size gap — are therefore the directions in which the
+published numbers understate the paper's own argument. Above the boundary the
+ordering inverts and throughput sets the whole fleet in both directions.
+
+**Grade:** `derived` — arithmetic on the model, regenerated as Table 9 by
+`npm run paper:figures` and asserted in `test/hwcalc.test.js`. **It does not improve
+A-3's grade, and must not be read as doing so.** A layer whose error is bounded in one
+regime is still fitted to ten of eleven anchors from one third-party run; this says
+where that matters, not that it has stopped mattering. **What would settle the
+remaining half:** the throughput experiment A-3 already asks for, which is also the
+only way to know whether 15.3% of headroom is enough.
+
 ---
 
 ## Two meta-assumptions

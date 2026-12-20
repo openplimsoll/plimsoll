@@ -207,6 +207,67 @@ describe('the paper agrees with the script that generates its tables', () => {
     assert.equal(sum, SOURCE_LAYERS.length, 'the grades must account for every layer exactly once')
   })
 
+  test('§6.1 states the binding constraint TABLE 9 computes', () => {
+    // The whole point of §6.1 is that the paper's headline is computed where its
+    // weakest layer does not bind. If that stopped being true — a catalogue
+    // change, a KV correction, a different GPU — the section would be wrong in
+    // the project's own favour, which is the class of error worth a test.
+    const t9 = golden.split('TABLE 9')[1]
+    assert.ok(t9, 'TABLE 9 not found in the transcript')
+
+    const published = t9.match(/published configuration: (\d+) GPUs, bound by ([\w -]+)/)
+    assert.ok(published, 'TABLE 9 published-configuration line not found')
+    assert.equal(published[2], 'VRAM-floored',
+      'the paper says its published configuration is VRAM-floored; the transcript now disagrees')
+
+    const crossover = t9.match(/regime changes at ([\d,]+) req\/day \(([\d.]+)× the published volume\)/)
+    assert.ok(crossover, 'TABLE 9 crossover line not found')
+    const headroom = t9.match(/headroom on the one replica: ([\d.]+)%/)
+    assert.ok(headroom, 'TABLE 9 headroom line not found')
+
+    // Both figures are quoted in §6.1 and again in §10, and the register repeats
+    // them a third time. All three have to move together.
+    const reg = readFileSync(join(ROOT, 'docs', 'wiki', 'The-Assumption-Register.md'), 'utf8')
+    for (const [where, text, expected] of [
+      ['the paper', paper, crossover[1]], ['the register', reg, crossover[1]],
+      ['the paper', paper, headroom[1] + '%'], ['the register', reg, headroom[1] + '%']
+    ]) {
+      assert.ok(text.includes(expected), `${where} should quote ${expected} from TABLE 9`)
+    }
+    // §10 restates the crossover rounded, so it is checked on its own terms.
+    const rounded = Math.round(Number(crossover[1].replace(/,/g, '')) / 10000) * 10000
+    assert.ok(paper.includes(`roughly ${rounded.toLocaleString('en-US')} requests a day`),
+      `§10 should say "roughly ${rounded.toLocaleString('en-US')} requests a day"`)
+
+    // §5.1's workload table now carries the same column, and §6.1 points at it as
+    // the evidence that the boundary moves with workload shape. Each row's
+    // constraint has to be the one TABLE 7 computes for that shape.
+    const t7 = golden.split('TABLE 7')[1].split('spread across shapes')[0]
+    const shapeRows = [...t7.matchAll(/^(\D.*?)\s+\d[\d ]*\s+\d+%\s+\d+\s+[\d.]+\s+\d+\s+\$[\d.]+\s+[\d.]+x\s+\w+\s+([\w -]+)$/gm)]
+    assert.equal(shapeRows.length, 6, 'expected all six workload rows in TABLE 7')
+    const SHORT = { 'VRAM-floored': 'VRAM', 'throughput-bound': 'throughput', 'one card': 'one card' }
+    for (const [, label, constraint] of shapeRows) {
+      const row = paper.match(new RegExp(`^\\| ${label.trim()} \\|.*$`, 'm'))
+      assert.ok(row, `§5.1 has no row for "${label.trim()}"`)
+      assert.ok(row[0].includes(`| ${SHORT[constraint]} |`),
+        `§5.1's "${label.trim()}" row should say ${SHORT[constraint]}; the transcript computes ${constraint}`)
+    }
+    assert.ok(new Set(shapeRows.map((r) => r[2])).size > 1,
+      'every workload shape lands in the same regime — then §6.1 has no evidence that shape moves the boundary')
+
+    // The sweep has to show BOTH regimes. A table that only ever prints one of
+    // them supports nothing, and would read exactly like a result.
+    const labels = [...t9.matchAll(/^\s*[\d,]+\s+\d+\s+\d+\s+\d+\s+([\w -]+)$/gm)].map((m) => m[1])
+    assert.ok(labels.includes('VRAM-floored'), 'the sweep shows no VRAM-floored row')
+    assert.ok(labels.includes('throughput-bound'), 'the sweep shows no throughput-bound row')
+
+    // And the one-sidedness has to be visible in the transcript, not only asserted
+    // in prose: the published row flat under a better throughput model, a busier
+    // row not flat.
+    assert.ok(/^\s*200,000\s.*one-sided/m.test(t9), 'the published row should respond one-sidedly')
+    assert.ok(/^\s*1,000,000\s.*two-sided/m.test(t9), 'a throughput-bound row should respond in both directions')
+  })
+
   test('references are numbered in order', () => {
     const refs = [...paper.slice(paper.indexOf('## References')).matchAll(/^(\d+)\. /gm)].map((m) => +m[1])
     assert.deepEqual(refs, [...refs].sort((a, b) => a - b), 'the reference list is out of order')
@@ -218,8 +279,12 @@ describe('the paper agrees with the script that generates its tables', () => {
     const history = JSON.parse(readFileSync(join(ROOT, 'server', 'paper-price-history.json'), 'utf8'))
 
     const table1 = golden.split('TABLE 1')[1].split('floor =')[0]
+    // The verdict is no longer the last column: TABLE 1 now also names which
+    // layer chose the fleet, which carries a hyphen and a space ("VRAM-floored",
+    // "one card") and ended this match at zero rows. It failed loudly, which is
+    // what the `rows.length > 0` guard below exists for.
     const rows = [...table1.matchAll(
-      /^.+?\s+\S+\s+\d+\s+\d+GB\s+\d+gpu\s+[\d.]+\s+([\d.]+)×\s+[\d.]+\s+([\d.]+)×\s+\w+$/gm
+      /^.+?\s+\S+\s+\d+\s+\d+GB\s+\d+gpu\s+[\d.]+\s+([\d.]+)×\s+[\d.]+\s+([\d.]+)×\s+\w+\s+[\w -]+$/gm
     )]
 
     assert.ok(rows.length > 0, 'TABLE 1 cost rows not found')

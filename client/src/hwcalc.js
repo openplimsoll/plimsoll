@@ -462,6 +462,34 @@ export function apiPricing(price, { monthlyTokens, outputShare, cacheHitPct = 0,
 // The old code grew a single fleet until it was fast enough, which silently assumed
 // width bought aggregate throughput. It does not, and modelling it that way
 // understated the hardware a real deployment needs.
+//
+// WHICH LAYER CHOSE THE FLEET.
+//
+// `numGpus` is `gpusPerReplica × replicas`, and those two factors come from two
+// different layers: VRAM fit sets the first, the throughput model sets the
+// second. The product alone does not say which one moved it, and a reader
+// looking at "2 GPUs" has no way to tell. That matters because the two layers
+// have different error behaviour, and the throughput layer is the one this
+// project calls its weakest (§6).
+//
+// `binding` is derived from the same `replicas` and `gpusPerReplica` that
+// multiply into `numGpus` immediately above — not recomputed from the inputs. A
+// second derivation of a quantity the first one has already decided is how two
+// figures on one page come to disagree.
+//
+//   'throughput'  more than one replica. The throughput model set the size, and
+//                 the fleet moves with it in BOTH directions.
+//   'vram'        one replica, spanning more than one card. The fleet sits on
+//                 its VRAM floor, so throughput error is ONE-SIDED here: a
+//                 better-than-modelled throughput cannot shrink the fleet below
+//                 the floor, while a worse one eventually adds a whole replica.
+//   'demand'      one replica on one card — the smallest fleet that can serve
+//                 anything at all. Neither layer binds; the demand fits under
+//                 both floors, and would at any smaller volume too.
+//
+// This describes the USABLE fleet. modelEconomics multiplies it by haFactor
+// afterwards, and redundancy is a policy choice rather than a layer, so it does
+// not appear here.
 export function gpusForDemand(model, gpu, precision, peakTokPerMin, serving) {
   const gpusPerReplica = gpusNeeded(model, gpu, precision, serving)
   const replicaTokMin = aggTokPerSec(model, gpu, precision, gpusPerReplica) * 60
@@ -469,14 +497,37 @@ export function gpusForDemand(model, gpu, precision, peakTokPerMin, serving) {
     ? Math.max(1, Math.ceil(peakTokPerMin / replicaTokMin))
     : 1
   const numGpus = gpusPerReplica * replicas
+  const binding = replicas > 1 ? 'throughput' : gpusPerReplica > 1 ? 'vram' : 'demand'
   return {
     numGpus,
     replicas,
     gpusPerReplica,
     replicaTokMin,
+    binding,
     floorVram: gpusPerReplica,
     gpusForTput: numGpus,
     perGpuTokMin: replicaTokMin / gpusPerReplica
+  }
+}
+
+// How the fleet reads in prose, for a surface that has the constraint but not
+// the derivation. Kept beside gpusForDemand so the wording cannot describe a
+// branch that no longer exists.
+export const BINDING_CONSTRAINT = {
+  vram: {
+    label: 'VRAM-floored',
+    short: 'sized by VRAM fit',
+    note: 'The replica has to fit before it can serve, and one replica already covers peak demand. Throughput error is one-sided here: a better-than-modelled throughput cannot shrink this fleet.'
+  },
+  throughput: {
+    label: 'throughput-bound',
+    short: 'sized by throughput',
+    note: 'Peak demand needs more than one replica, so the fitted throughput model sets the fleet — and moves it in both directions. This is the layer with the fewest anchors behind it (§6).'
+  },
+  demand: {
+    label: 'one card',
+    short: 'the smallest fleet that serves',
+    note: 'One replica on one GPU: neither VRAM fit nor throughput binds, and a smaller workload would buy the same hardware.'
   }
 }
 
@@ -520,7 +571,7 @@ export function modelEconomics(model, gpu, precision, opts) {
     inTokens: 1 - outputShare, outTokens: outputShare, prefixReuse
   })
   const peakWorkPerMin = peakTokPerMin * workFactor
-  const { numGpus: usableGpus, floorVram, replicas, gpusPerReplica, replicaTokMin } =
+  const { numGpus: usableGpus, floorVram, replicas, gpusPerReplica, replicaTokMin, binding } =
     gpusForDemand(model, gpu, precision, peakWorkPerMin, serving)
   // Redundant/standby GPUs add cost but NOT usable capacity (HA for sovereign etc.)
   const numGpus = Math.ceil(usableGpus * haFactor)
@@ -610,6 +661,14 @@ export function modelEconomics(model, gpu, precision, opts) {
 
   return {
     vram, numGpus, usableGpus, floorVram, capacityTokMin, capex,
+    // Which layer chose the fleet — see gpusForDemand. Passed through rather
+    // than re-derived from `numGpus` and `floorVram`, which are equal in two
+    // different situations (a VRAM floor above one card, and a single card
+    // serving everything) that a surface should not have to tell apart.
+    binding,
+    // The usable fleet's replica count and width, so a caller can see the two
+    // factors that produced `usableGpus` rather than inferring them.
+    replicas, gpusPerReplica, replicaTokMin,
     // The date of the purchase prices this capex is built from, returned beside the
     // figure rather than left for a surface to look up. Every other price here has a
     // feed; capex has none, so hwdata.js says in as many words that it must not be

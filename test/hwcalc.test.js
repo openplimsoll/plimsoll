@@ -14,7 +14,8 @@ import { dirname, join } from 'node:path'
 import { MODELS, KV_ARCH, pricedGpus, pricedModels, servingPrecisionFor } from '../client/src/hwdata.js'
 import {
   kvBytesPerToken, vramBreakdown, vramNeed, gpusNeeded, deriveWorkload, deriveConcurrency,
-  decodeEquivalentTokens, correlationTax, temporalTax, modelEconomics, decomposeCost, PER_STREAM_DECODE
+  decodeEquivalentTokens, correlationTax, temporalTax, modelEconomics, decomposeCost, PER_STREAM_DECODE,
+  gpusForDemand, BINDING_CONSTRAINT, DEFAULT_SERVING
 } from '../client/src/hwcalc.js'
 import { throughputFor } from '../client/src/throughput.js'
 import { servingPrecisionMap } from '../server/openrouter.js'
@@ -86,6 +87,118 @@ describe('fleet sizing', () => {
     // vramNeed rounds the same quantity to whole gigabytes.
     assert.ok(Math.abs(b.total - vramNeed(model, 'fp8', serving)) <= 1,
       'vramNeed should be the rounded breakdown total')
+  })
+})
+
+describe('what chose the fleet', () => {
+  // The fleet is gpusPerReplica × replicas, set by two different layers. Which
+  // one is binding is not visible in the product, and it decides how an error in
+  // the throughput model propagates — so it is reported rather than inferred.
+  //
+  // THE PROBE. Throughput reaches fleet sizing through exactly one quantity:
+  // peak work divided by one replica's tokens/min. So a throughput model k times
+  // better is, for sizing, demand divided by k. `fleetAt(k)` below applies that,
+  // and k > 1 is the optimistic direction.
+  //
+  // That substitution is only worth anything if the probe can actually move a
+  // fleet, so the throughput-bound case below is the control: the same probe,
+  // the same k, and the fleet has to change. Without it this file would assert
+  // insensitivity with no evidence that it was measuring anything.
+  const serving = DEFAULT_SERVING
+  // The workload the paper publishes (scripts/paper-figures.mjs CFG).
+  const PUBLISHED = { dailyRequests: 200000, avgTokensIn: 2000, avgTokensOut: 500, peakiness: 3 }
+  const peakWorkFor = (dailyRequests) => {
+    const w = deriveWorkload({ ...PUBLISHED, dailyRequests })
+    return w.peakTokPerMin * decodeEquivalentTokens({
+      inTokens: 1 - w.outputShare, outTokens: w.outputShare, prefixReuse: 0
+    })
+  }
+  const fleetAt = (dailyRequests, k = 1) =>
+    gpusForDemand(model, gpu, 'fp8', peakWorkFor(dailyRequests) / k, serving)
+
+  test('the published configuration is VRAM-floored, and says so', () => {
+    const f = fleetAt(PUBLISHED.dailyRequests)
+    assert.equal(f.binding, 'vram', 'the paper computes its headline where VRAM, not throughput, sizes the fleet')
+    assert.equal(f.replicas, 1, 'one replica — nothing was added for throughput')
+    assert.equal(f.numGpus, f.floorVram, 'the fleet is exactly the VRAM floor')
+    assert.ok(f.floorVram > 1, "'vram' must mean a floor above one card, or it is indistinguishable from 'demand'")
+  })
+
+  test('enough demand makes it throughput-bound instead', () => {
+    const f = fleetAt(PUBLISHED.dailyRequests * 5)
+    assert.equal(f.binding, 'throughput')
+    assert.ok(f.replicas > 1, 'more than one replica is what throughput-bound means')
+    assert.ok(f.numGpus > f.floorVram, 'the fleet has been pushed above its VRAM floor')
+  })
+
+  test("a single card serving everything is neither, and is graded 'demand'", () => {
+    const small = pricedModels(J('server/paper-prices.json'))
+      .find((m) => gpusNeeded(m, gpu, 'fp8', serving) === 1)
+    assert.ok(small, 'this test needs one catalogue model that fits a single H100')
+    const f = gpusForDemand(small, gpu, 'fp8', 1, serving)
+    assert.equal(f.binding, 'demand')
+    assert.equal(f.numGpus, 1)
+  })
+
+  test('every binding constraint the model can return has prose for it', () => {
+    // A surface reading BINDING_CONSTRAINT[binding] gets `undefined` for a branch
+    // nobody wrote copy for, and renders nothing rather than failing.
+    for (const id of ['vram', 'throughput', 'demand']) {
+      assert.ok(BINDING_CONSTRAINT[id]?.label, `no prose for the '${id}' constraint`)
+      assert.ok(BINDING_CONSTRAINT[id]?.note, `no explanation for the '${id}' constraint`)
+    }
+  })
+
+  test('in the VRAM-floored regime, throughput error is one-sided', () => {
+    const base = fleetAt(PUBLISHED.dailyRequests)
+    assert.equal(base.binding, 'vram', 'this test is about the VRAM-floored regime')
+
+    // A better-than-modelled throughput buys nothing. The fleet is already on a
+    // floor it cannot go below, so the optimistic direction is free.
+    for (const k of [1.1, 1.25, 2, 10, 100]) {
+      const f = fleetAt(PUBLISHED.dailyRequests, k)
+      assert.equal(f.numGpus, base.numGpus,
+        `throughput ${k}× better shrank the fleet from ${base.numGpus} to ${f.numGpus} — it is supposed to be floored`)
+      assert.equal(f.binding, 'vram', `at ${k}× the constraint should still be VRAM`)
+    }
+
+    // And the insensitivity is BOUNDED, which is the half that can fail. If the
+    // fleet ignored throughput in both directions — a term dropped, say — there
+    // would be no k at which it moves, and this would never terminate its scan.
+    let breaks = null
+    for (let k = 0.99; k > 0.05; k -= 0.005) {
+      if (fleetAt(PUBLISHED.dailyRequests, k).numGpus > base.numGpus) { breaks = k; break }
+    }
+    assert.ok(breaks != null,
+      'no shortfall in modelled throughput ever grew the fleet — then it is not sized by throughput at all')
+    assert.ok(breaks < 1, 'the headroom must be positive in the floored regime')
+  })
+
+  test('above the floor the fleet moves with throughput in both directions', () => {
+    // The control for the probe above. Same model, same lever, five times the
+    // demand — and now the optimistic direction has to pay.
+    const busy = PUBLISHED.dailyRequests * 5
+    const base = fleetAt(busy)
+    assert.equal(base.binding, 'throughput')
+    assert.ok(fleetAt(busy, 2).numGpus < base.numGpus,
+      'twice the throughput should buy a smaller fleet once the VRAM floor is not binding')
+    assert.ok(fleetAt(busy, 0.5).numGpus > base.numGpus,
+      'half the throughput should cost a larger one')
+  })
+
+  test('modelEconomics reports the same constraint it sized the fleet with', () => {
+    // The constraint has to come off the object that decided the fleet. Two
+    // surfaces deriving it separately is how they come to disagree.
+    for (const dailyRequests of [PUBLISHED.dailyRequests, PUBLISHED.dailyRequests * 5]) {
+      const w = deriveWorkload({ ...PUBLISHED, dailyRequests })
+      const e = modelEconomics(model, gpu, 'fp8', {
+        mode: 'own', amortMonths: 36, kwhCost: 0.12, pue: 1.3, overheadPct: 15,
+        personnelMonthly: 3000, spacePerKwMonth: 150, haFactor: 1,
+        peakTokPerMin: w.peakTokPerMin, dutyPct: w.dutyPct, outputShare: w.outputShare
+      })
+      assert.equal(e.binding, fleetAt(dailyRequests).binding, `${dailyRequests} req/day`)
+      assert.equal(e.usableGpus, e.gpusPerReplica * e.replicas, 'the two factors must multiply to the fleet')
+    }
   })
 })
 
