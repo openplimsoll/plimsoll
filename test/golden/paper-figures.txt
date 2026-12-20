@@ -8,12 +8,12 @@ staffing $3000/mo · overhead 15% · HA 1x · duty from traffic shape
 ──────────────────────────────────────────────────────────────────────────────
 TABLE 1 — cost vs neocloud, at the precision providers actually serve
 
-model                served  TPT  VRAM   fleet   floor$  floor×   loaded$  loaded×  verdict
-Qwen3 30B-A3B        fp8      1    61GB    1gpu    0.01   0.07×     0.32    1.65×  neocloud
-Gemma 4 31B          fp8      2   106GB    2gpu    0.04   0.19×     0.42    2.17×  neocloud
-Llama 3.3 70B        fp8      3   170GB    3gpu    0.06   0.25×     0.51    2.12×  neocloud
-gpt-oss-120b         int4     2    90GB    2gpu    0.02   0.08×     0.42    1.73×  neocloud
-DeepSeek V3.2        fp8     11   823GB   11gpu    0.20   0.48×     1.25    2.97×  neocloud
+model                served  TPT  VRAM   fleet   floor$  floor×   loaded$  loaded×  verdict   bound by
+Qwen3 30B-A3B        fp8      1    61GB    1gpu    0.01   0.07×     0.32    1.65×  neocloud  one card
+Gemma 4 31B          fp8      2   106GB    2gpu    0.04   0.19×     0.42    2.17×  neocloud  VRAM-floored
+Llama 3.3 70B        fp8      3   170GB    3gpu    0.06   0.25×     0.51    2.12×  neocloud  VRAM-floored
+gpt-oss-120b         int4     2    90GB    2gpu    0.02   0.08×     0.42    1.73×  neocloud  VRAM-floored
+DeepSeek V3.2        fp8     11   823GB   11gpu    0.20   0.48×     1.25    2.97×  neocloud  VRAM-floored
 
 floor = bare compute at 100% utilisation, nobody paid, no overhead, no idle.
 loaded = what you actually pay at this workload. These are different quantities.
@@ -105,13 +105,13 @@ TABLE 7 — one model, six workloads, identical billable volume
 
 Llama 3.3 70B at fp8, 500M billable tokens/day in every row.
 
-workload              ctx   reuse  conc  work/tok  GPUs    $/1M   vs API  verdict
-Interactive chat       2000    20%   138     0.343     3   $0.51    2.0x  neocloud
-RAG / search           8000    35%    31     0.123     3   $0.51    2.4x  neocloud
-Agentic / tool loops  16000    70%    23     0.076     3   $0.51    2.4x  neocloud
-Coding assistant      12000    50%    77     0.200     5   $0.69    3.0x  neocloud
-Reasoning / long generation  6000    15%   351     0.750    20   $2.09    6.0x  neocloud
-Batch / offline        3000    25%    39     0.260     2   $0.42    1.7x  neocloud
+workload              ctx   reuse  conc  work/tok  GPUs    $/1M   vs API  verdict    bound by
+Interactive chat       2000    20%   138     0.343     3   $0.51    2.0x  neocloud   VRAM-floored
+RAG / search           8000    35%    31     0.123     3   $0.51    2.4x  neocloud   VRAM-floored
+Agentic / tool loops  16000    70%    23     0.076     3   $0.51    2.4x  neocloud   VRAM-floored
+Coding assistant      12000    50%    77     0.200     5   $0.69    3.0x  neocloud   VRAM-floored
+Reasoning / long generation  6000    15%   351     0.750    20   $2.09    6.0x  neocloud   throughput-bound
+Batch / offline        3000    25%    39     0.260     2   $0.42    1.7x  neocloud   VRAM-floored
 
 spread across shapes: 1.7x to 6.0x (3.5x apart) — same model, same volume, same hardware.
 The workload shape moves the answer more than the model choice does.
@@ -145,4 +145,32 @@ one-day uptime: median 100.0% · p10 98.3% · below 99%: 31 of 193 (16%)
 served at more than one precision:      14 of 32 models
 providers disagreeing on context length: 13 of 32 models
 endpoints declaring no quantisation:     41 of 197
+
+
+──────────────────────────────────────────────────────────────────────────────
+TABLE 9 — what chose the fleet, at the configuration this paper publishes
+
+Llama 3.3 70B at fp8, 2000 in / 500 out, peakiness 3.
+Serving context is the default 1,024 ctx / 256 concurrent, as Table 1 uses.
+
+req/day        fleet  VRAM floor  replicas  bound by
+   200,000         3           3         1  VRAM-floored
+   400,000         6           3         2  throughput-bound
+ 1,000,000        15           3         5  throughput-bound
+ 2,000,000        27           3         9  throughput-bound
+
+published configuration: 3 GPUs, bound by VRAM-floored
+regime changes at 230,543 req/day (1.15× the published volume)
+headroom on the one replica: 15.3% — the throughput model would have to be overstating by more than that before the fleet moves
+
+fleet at a throughput model k times better (k>1 is the optimistic direction):
+req/day        k=0.5  k=0.8   k=1  k=1.25   k=2   k=10   response
+   200,000      6     6     3     3     3     3   one-sided (floored above)
+   400,000     12     9     6     6     3     3   two-sided
+ 1,000,000     27    18    15    12     9     3   two-sided
+ 2,000,000     54    33    27    21    15     3   two-sided
+
+Above the floor the fleet moves with throughput in both directions. On it, only
+a shortfall costs anything — an improvement cannot buy a fleet smaller than the
+weights and their KV cache fit into.
 

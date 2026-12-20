@@ -74,6 +74,8 @@ curl "https://plimsoll.onrender.com/api/decide?model=llama-70b&dailyRequests=200
   "recommendation": "Use a neocloud API — self-host (own, the cheaper basis) would still cost ~32x the neocloud bill at 33% duty.",
   "sovereign": false,
   "selfHost": { "basis": "own", "gpus": 52, "vramGB": 182, "capexUSD": 1924000, "monthlyUSD": 75892, "per1MUSD": 5.06,
+                "boundBy": "throughput", "boundByNote": "Peak demand needs more than one replica ...",
+                "replicas": 26, "gpusPerReplica": 2, "redundantGpus": 0,
                 "fleetCeilingPerDay": 1500000480,
                 "breakEvenDutyPct": null, "breakEvenDuty": null, "breakEvenTokensPerDay": null, "breakEvenBeyondFleetCapacity": true, "paybackMonths": null,
                 "rent": {"monthlyUSD": 208800, "per1MUSD": 13.92, "gpus": 52},
@@ -95,6 +97,18 @@ curl "https://plimsoll.onrender.com/api/decide?model=llama-70b&dailyRequests=200
 }
 ```
 (At neocloud's low per-token prices, the verdict is usually `neocloud` unless duty is very high or the workload is huge; `breakEvenDutyPct: null` means self-host never wins within 0–100% at this workload.)
+
+**`boundBy` says which layer chose `gpus`, and it decides how much the weakest input
+matters.** A fleet is `replicas × gpusPerReplica`, and those two come from different
+layers: VRAM fit sets the width, the fitted throughput model sets the count. `"vram"`
+means one replica that does not fit on one card, `"throughput"` means peak demand needed
+more than one replica, `"demand"` means one replica on one card. The distinction is not
+cosmetic. On a VRAM floor the fleet cannot shrink, so a throughput model that understates
+the hardware changes nothing and one that overstates it costs a whole replica once the
+headroom runs out — error is one-sided. Above the floor it passes through in both
+directions. Throughput is the least-evidenced input in this project (fitted to ten of
+eleven anchors from one third-party run, with no batch-size and no GPU-count term), so an
+agent quoting a `"throughput"`-bound fleet should say so. See §6.1 of the paper.
 
 **`fleetCeilingPerDay` is a capacity; `breakEvenTokensPerDay` is a price crossover.** The
 first is what the sized fleet can physically deliver in a day — roughly `peakTokPerMin`

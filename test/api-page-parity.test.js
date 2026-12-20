@@ -91,6 +91,12 @@ describe('the API and the page answer the same question for every workload shape
       assert.equal(api.selfHost.rent.monthlyUSD, round2(page.rent.selfHostMonthly), 'rent monthly')
       assert.equal(api.selfHost.own.monthlyExCapexUSD, round2(page.own.opexExCapex), 'own running cost')
       assert.equal(api.selfHost.fleetCeilingPerDay, Math.round(page.e.fleetCeilingPerDay), 'fleet capacity')
+      // What chose that fleet. It is a label, so a divergence here would never
+      // show up in a number — the two surfaces would quietly explain the same
+      // GPU count by different layers.
+      assert.equal(api.selfHost.boundBy, page.e.binding, 'binding constraint')
+      assert.equal(api.selfHost.replicas * api.selfHost.gpusPerReplica + api.selfHost.redundantGpus,
+        api.selfHost.gpus, 'the published factors must account for every GPU billed')
       assert.equal(api.neocloud.monthlyUSD, round2(page.e.apiMonthly), 'neocloud monthly')
 
       // And the word on top of them, which is what made this a bug rather than a
