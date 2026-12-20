@@ -2,7 +2,7 @@
 // the UI uses. Consumed by the web app and by other agents (see SKILL.md).
 import { readFileSync } from 'node:fs'
 import { GPUS, PRECISIONS, NEOCLOUDS, pricedModels, servingPrecisionFor } from '../client/src/hwdata.js'
-import { modelEconomics, deriveWorkload, deriveConcurrency, apiPricing, WORKLOAD_SHAPES } from '../client/src/hwcalc.js'
+import { modelEconomics, deriveWorkload, deriveConcurrency, apiPricing, WORKLOAD_SHAPES, BINDING_CONSTRAINT } from '../client/src/hwcalc.js'
 import { budgetPlan, cumulative, budgetVerdict } from '../client/src/budget.js'
 import { frontierModels } from '../client/src/pricing.js'
 import { getGpuPrices } from './gpuprices.js'
@@ -364,6 +364,21 @@ export function computeDecision(q, feed, gpuFeed, orSnap, { validate = true } = 
     sovereign,
     selfHost: {
       basis, gpus: e.numGpus, vramGB: e.vram, capexUSD: round(e.capex),
+      // WHAT CHOSE `gpus` ABOVE. The fleet is replicas × GPUs-per-replica, and
+      // those come from two different layers — VRAM fit and the fitted
+      // throughput model. A caller reading "2" cannot tell which, and the two
+      // behave differently under error: on the VRAM floor a better-than-modelled
+      // throughput cannot shrink the fleet, so the throughput layer — the one
+      // with the fewest anchors behind it — is one-sided there and dominant
+      // above it. Read off the engine object that sized the fleet, not
+      // re-derived here from `gpus` and `replicas`.
+      boundBy: e.binding,
+      boundByNote: BINDING_CONSTRAINT[e.binding].note,
+      replicas: e.replicas,
+      gpusPerReplica: e.gpusPerReplica,
+      // Redundancy is applied on top of the sized fleet, so `boundBy` describes
+      // the usable GPUs rather than the ones a sovereign deployment also buys.
+      redundantGpus: e.numGpus - e.usableGpus,
       monthlyUSD: round(e.selfHostMonthly), per1MUSD: price(e.selfHostPer1M),
       // What this fleet can physically deliver in a day. It is NOT
       // breakEvenTokensPerDay, which is a cost crossover and not a capacity at
@@ -844,7 +859,7 @@ export const API_INDEX = {
   // out of the index the way these four did.
   endpoints: {
     'GET /api': 'This index: every endpoint, the accepted /api/decide params, and how validation failures are reported.',
-    'GET /api/decide': `Verdict + full TCO for one model. Workload EITHER as dailyRequests + avgTokensIn + avgTokensOut + peakiness, OR as peakTokPerMin + dutyPct + outputShare. avgTokensIn, avgTokensOut and peakiness default to the selected shape's own profile, so shape is a traffic profile and not just a context length. Also: model, precision, gpu, mode(rent|own|auto), sovereign(${BOOL_TRUE.join('|')} / ${BOOL_FALSE.join('|')}), cacheHitPct, batchPct. Break-even comes back as breakEvenDutyPct (0-100, same scale as dutyPct); breakEvenDuty is the deprecated 0-1 form. selfHost.fleetCeilingPerDay is what the fleet can serve; breakEvenTokensPerDay is a cost crossover and not a capacity.`,
+    'GET /api/decide': `Verdict + full TCO for one model. Workload EITHER as dailyRequests + avgTokensIn + avgTokensOut + peakiness, OR as peakTokPerMin + dutyPct + outputShare. avgTokensIn, avgTokensOut and peakiness default to the selected shape's own profile, so shape is a traffic profile and not just a context length. Also: model, precision, gpu, mode(rent|own|auto), sovereign(${BOOL_TRUE.join('|')} / ${BOOL_FALSE.join('|')}), cacheHitPct, batchPct. Break-even comes back as breakEvenDutyPct (0-100, same scale as dutyPct); breakEvenDuty is the deprecated 0-1 form. selfHost.fleetCeilingPerDay is what the fleet can serve; breakEvenTokensPerDay is a cost crossover and not a capacity. selfHost.boundBy says which layer chose the fleet — 'vram' (one replica, sized to fit), 'throughput' (several replicas, sized by the fitted throughput model) or 'demand' (one replica on one card). On a VRAM floor a better-than-modelled throughput cannot shrink the fleet, so an error in that layer is one-sided there and two-sided above it.`,
     'GET /api/affordable': 'Which model can I afford? Walks the catalogue at one workload and one budget and returns, per model, the cheapest reachable option — or what it would take. Ranks the whole catalogue unless limit says otherwise, and says so via truncated + catalogueTotal; `truncated` means a cap was in play, and `unpriceable` counts models that were in scope and could not be priced. Takes every /api/decide param plus capitalNow, monthlyBudget, horizonMonths and limit.',
     'GET /api/budget': 'The inverse question: given capitalNow + monthlyBudget + horizonMonths, which options are actually reachable, which is cheapest over the horizon, and which is cheaper but unaffordable. Takes every /api/decide param plus those three. Owning needs its capex on day one; an amortised monthly figure hides that, so owning is charged as upfrontUSD plus a running monthlyUSD that excludes the amortisation. servesPerDay is physical capacity for the two self-host options and what the monthly budget buys for the metered one.',
     'GET /api/compare': 'Compare the first N models at a workload. Query: limit (1-50), plus any /api/decide workload param except model. Caps at 50 rows and says so via truncated + catalogTotal.',

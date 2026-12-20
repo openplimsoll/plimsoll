@@ -69,15 +69,17 @@ curl "https://plimsoll.onrender.com/api/decide?model=llama-70b&dailyRequests=200
 {
   "model": { "id": "llama-70b", "label": "Llama 3.3 70B", "params": 70, "license": "Llama", "commercial": true, "cutoff": "Dec 2023" },
   "workload": { "peakTokPerMin": 1041667, "dutyPct": 33.33, "outputShare": 0.2, "monthlyTokens": 15000000000,
-                "dailyTokens": 500000000, "statedAs": "requests", "shape": "chat", "cacheHitPct": 50, "batchPct": 0, "precision": "fp16", "gpu": "h100" },
+                "dailyTokens": 500000000, "statedAs": "requests", "shape": "chat", "cacheHitPct": 50, "batchPct": 0, "precision": "fp8", "gpu": "h100" },
   "verdict": "neocloud",
-  "recommendation": "Use a neocloud API — self-host (own, the cheaper basis) would still cost ~32x the neocloud bill at 33% duty.",
+  "recommendation": "Use a neocloud API — self-host (own, the cheaper basis) would still cost ~2.3× the neocloud bill at 33.33% duty.",
   "sovereign": false,
-  "selfHost": { "basis": "own", "gpus": 52, "vramGB": 182, "capexUSD": 1924000, "monthlyUSD": 75892, "per1MUSD": 5.06,
-                "fleetCeilingPerDay": 1500000480,
-                "breakEvenDutyPct": null, "breakEvenDuty": null, "breakEvenTokensPerDay": null, "breakEvenBeyondFleetCapacity": true, "paybackMonths": null,
-                "rent": {"monthlyUSD": 208800, "per1MUSD": 13.92, "gpus": 52},
-                "own": {"monthlyUSD": 75892, "per1MUSD": 5.06, "gpus": 52, "monthlyExCapexUSD": 14431} },
+  "selfHost": { "basis": "own", "gpus": 2, "vramGB": 160, "capexUSD": 74000, "monthlyUSD": 6236.22, "per1MUSD": 0.4157,
+                "boundBy": "vram", "boundByNote": "The replica has to fit before it can serve, and one replica already covers peak demand ...",
+                "replicas": 1, "gpusPerReplica": 2, "redundantGpus": 0,
+                "fleetCeilingPerDay": 1833862863,
+                "breakEvenDutyPct": 76.48, "breakEvenDuty": 0.76, "breakEvenTokensPerDay": 1147208258, "breakEvenBeyondFleetCapacity": false, "paybackMonths": null,
+                "rent": {"monthlyUSD": 7316.76, "per1MUSD": 0.4878, "gpus": 2},
+                "own": {"monthlyUSD": 6236.22, "per1MUSD": 0.4157, "gpus": 2, "monthlyExCapexUSD": 3872.34} },
   "neocloud": {
     "source": "live", "inPer1MUSD": 0.23, "outPer1MUSD": 0.4, "cacheReadPer1MUSD": 0.02,
     "cacheApplied": true, "batchFactor": 1, "splitPricing": true,
@@ -95,6 +97,18 @@ curl "https://plimsoll.onrender.com/api/decide?model=llama-70b&dailyRequests=200
 }
 ```
 (At neocloud's low per-token prices, the verdict is usually `neocloud` unless duty is very high or the workload is huge; `breakEvenDutyPct: null` means self-host never wins within 0–100% at this workload.)
+
+**`boundBy` says which layer chose `gpus`, and it decides how much the weakest input
+matters.** A fleet is `replicas × gpusPerReplica`, and those two come from different
+layers: VRAM fit sets the width, the fitted throughput model sets the count. `"vram"`
+means one replica that does not fit on one card, `"throughput"` means peak demand needed
+more than one replica, `"demand"` means one replica on one card. The distinction is not
+cosmetic. On a VRAM floor the fleet cannot shrink, so a throughput model that understates
+the hardware changes nothing and one that overstates it costs a whole replica once the
+headroom runs out — error is one-sided. Above the floor it passes through in both
+directions. Throughput is the least-evidenced input in this project (fitted to ten of
+eleven anchors from one third-party run, with no batch-size and no GPU-count term), so an
+agent quoting a `"throughput"`-bound fleet should say so. See §6.1 of the paper.
 
 **`fleetCeilingPerDay` is a capacity; `breakEvenTokensPerDay` is a price crossover.** The
 first is what the sized fleet can physically deliver in a day — roughly `peakTokPerMin`
