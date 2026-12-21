@@ -15,7 +15,20 @@
 # test suite is written.
 
 # ---- build ------------------------------------------------------------------
-FROM node:20-slim AS build
+#
+# The full image rather than -slim, because the suite needs `git`. The daily
+# observation job's commit gate is tested by running the step's own shell against a
+# throwaway repository — the bug it covers was that `git diff` cannot see an untracked
+# file, which is a question only git can answer — and node:*-slim does not ship git.
+# Inside the image the test failed with `spawnSync git ENOENT` while passing on every
+# checkout, which is the image-is-missing-something failure this file already met with
+# data/ and .github.
+#
+# Not `apt-get install git`: this file's header promises a build that works offline,
+# and an apt step would take that away. Pulling a larger base does not. None of it
+# reaches the runtime stage, which is its own FROM below and copies named paths, so
+# the published image is unchanged.
+FROM node:20 AS build
 WORKDIR /app
 
 # Dependencies first, so a source-only change does not reinstall them.
