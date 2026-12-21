@@ -2,7 +2,7 @@
 
 ### A two-page answer for the person who has to approve the budget
 
-**Hariprasad Sudharshan** · [plimsoll.onrender.com](https://plimsoll.onrender.com) · [full paper](https://doi.org/10.5281/zenodo.24516238)
+**Hariprasad Sudharshan** · [plimsoll.onrender.com](https://plimsoll.onrender.com) · [full paper](https://doi.org/10.5281/zenodo.24516237)
 
 ---
 
@@ -113,6 +113,6 @@ more than most published break-even numbers allow.
 
 ---
 
-**Try it:** [plimsoll.onrender.com](https://plimsoll.onrender.com) · **The full argument, with every number sourced:** [doi.org/10.5281/zenodo.24516238](https://doi.org/10.5281/zenodo.24516238) · **Code and data:** [github.com/openplimsoll/plimsoll](https://github.com/openplimsoll/plimsoll)
+**Try it:** [plimsoll.onrender.com](https://plimsoll.onrender.com) · **The full argument, with every number sourced:** [doi.org/10.5281/zenodo.24516237](https://doi.org/10.5281/zenodo.24516237) · **Code and data:** [github.com/openplimsoll/plimsoll](https://github.com/openplimsoll/plimsoll)
 
 *Figures as of the dated feeds behind the calculator. List prices only; negotiated rates and committed-use discounts are excluded, all of which favour the buyer. Serving throughput is fitted to published benchmarks, not measured in-house — a limitation we state rather than bury.*

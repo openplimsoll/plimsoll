@@ -1,0 +1,74 @@
+Everything under data/ — the reconstructed price series (`price-history.csv`), the
+append-only observation log (`observations/`), and the contributed throughput
+measurements (`benchmarks/`) — is licensed under Creative Commons Attribution 4.0
+International (CC BY 4.0).
+
+https://creativecommons.org/licenses/by/4.0/
+
+You may share and adapt this material for any purpose, including commercially,
+provided you give appropriate credit, link to the licence, and indicate whether
+changes were made.
+
+Suggested attribution:
+  Sudharshan, H. (2026). From Free Weights to Reliable Tokens: the ten layers of open-model inference, and the discipline forming around them. https://doi.org/10.5281/zenodo.24516237
+
+Source code in this repository is licensed separately under the Apache License 2.0 —
+see ../LICENSE. The paper and the essays under docs/ are CC BY 4.0 under the same
+terms as this file — see ../LICENSE-CONTENT.
+
+-------------------------------------------------------------------------------
+
+Why CC BY 4.0 and not a data-specific licence
+
+CDLA-Permissive-2.0 would be a defensible choice and is lower friction for a
+machine consumer: it asks only that the licence text travel with the data, not
+that each reuse name the author. It was not chosen for two reasons.
+
+  1. The same series already exists twice. `server/price-history.json` has been
+     CC BY 4.0 since LICENSE-CONTENT was written, and `data/price-history.csv` is
+     the same reconstruction in another format. Two instruments over one dataset
+     creates a question at the boundary that nobody reusing it should have to
+     answer.
+
+  2. CC BY **4.0** licenses sui generis database rights at section 4; 3.0 did not.
+     That is the right that actually attaches to a reconstructed price series for
+     a European reuser, and it is the reason the version number here is not
+     decorative.
+
+Share-alike instruments — ODbL, CDLA-Sharing — were rejected rather than
+overlooked. Their reciprocity on derived databases would collide with the
+Apache-2.0 calculator in this repository, which reads this data and emits numbers.
+A licence that makes the tool's output a derived database is a licence that makes
+the tool unusable by the people it was written for.
+
+-------------------------------------------------------------------------------
+
+Contributed measurements are third-party data about third-party hardware
+
+Files under `benchmarks/` are not this project's readings. Each one is a claim
+about a specific machine, made by whoever rented or owned it, and it carries that
+person's name — and, where they chose to state one, their employer.
+
+What a submitter grants by opening the pull request:
+
+  - The measurement data is published under CC BY 4.0, like the rest of this
+    directory, so anyone may reuse it with attribution.
+  - The `submitter` block — name, GitHub handle, affiliation — is published
+    permanently and travels with the file, including into any archived deposit.
+    That is the point of it: an unattributed measurement cannot be questioned, and
+    this project's complaint about published benchmarks is precisely that they are
+    unattributable.
+  - The `Signed-off-by` line on the commit is the certification of the right to
+    contribute it. See ../DCO and ../CONTRIBUTING.md.
+
+What it does not grant: anything about the hardware itself, the engine, or the
+model served. Those belong to their owners and are named, not licensed, here.
+
+-------------------------------------------------------------------------------
+
+Upstream data
+
+The price series and the observation log are derived from feeds this project does
+not own: the LiteLLM price file and its git history, the OpenRouter public API, and
+the Vast.ai public marketplace API. Those sources carry their own terms, which this
+licence does not and cannot override. NOTICE and METHODOLOGY.md name each one.

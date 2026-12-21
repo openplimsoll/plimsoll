@@ -82,7 +82,7 @@ export default function App() {
         <span className="rb-links">
           <a href="/paper.pdf" target="_blank" rel="noopener noreferrer">Paper (PDF)</a>
           <a href="/whitepaper.pdf" target="_blank" rel="noopener noreferrer">Whitepaper</a>
-          <a href="https://doi.org/10.5281/zenodo.24516238" target="_blank" rel="noopener noreferrer">Cite (DOI)</a>
+          <a href="https://doi.org/10.5281/zenodo.24516237" target="_blank" rel="noopener noreferrer">Cite (DOI)</a>
         </span>
       </div>
 

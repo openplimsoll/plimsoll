@@ -1,6 +1,13 @@
 The written work and data in this repository — specifically `docs/` (the working
-paper and essays) and `server/price-history.json` (the reconstructed price series)
-— are licensed under Creative Commons Attribution 4.0 International (CC BY 4.0).
+paper and essays), `server/price-history.json` (the reconstructed price series) and
+everything under `data/` (the same series as CSV, the append-only observation log,
+and the contributed throughput measurements) — are licensed under Creative Commons
+Attribution 4.0 International (CC BY 4.0).
+
+`data/` was unnamed here until December 2026, which left the project's third pillar
+under the root Apache-2.0 licence by default: a software licence over factual
+records. `data/LICENSE` carries the same grant, the reasoning for choosing CC BY 4.0
+over a data-specific instrument, and what a benchmark submitter is agreeing to.
 
 https://creativecommons.org/licenses/by/4.0/
 
@@ -9,7 +16,7 @@ provided you give appropriate credit, link to the licence, and indicate whether
 changes were made.
 
 Suggested attribution:
-  Sudharshan, H. (2026). From Free Weights to Reliable Tokens: the ten layers of open-model inference, and the discipline forming around them. https://doi.org/10.5281/zenodo.24516238
+  Sudharshan, H. (2026). From Free Weights to Reliable Tokens: the ten layers of open-model inference, and the discipline forming around them. https://doi.org/10.5281/zenodo.24516237
 
 Source code in this repository is licensed separately under the Apache License 2.0 —
 see LICENSE.

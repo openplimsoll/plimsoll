@@ -63,7 +63,7 @@ How every number in plimsoll is produced, where it comes from, and how far it ca
 be trusted. This is generated from the running model by \`npm run docs:methodology\`,
 so it cannot drift from the code it describes.
 
-Companion to the paper, [*From Free Weights to Reliable Tokens*](https://doi.org/10.5281/zenodo.24516238),
+Companion to the paper, [*From Free Weights to Reliable Tokens*](https://doi.org/10.5281/zenodo.24516237),
 whose appendices A and B cover the same ground in argument form.
 
 ---

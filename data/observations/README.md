@@ -2,6 +2,8 @@
 
 This directory contains the append-only history of the project's free price and capacity feeds: token prices, GPU spot rates, and OpenRouter provider details.
 
+**Licence.** CC BY 4.0, like everything under `data/` — see [`../LICENSE`](../LICENSE). Reuse it for anything, including commercially, with attribution. The readings are derived from upstream feeds this project does not own (LiteLLM, Vast.ai, OpenRouter), which carry their own terms; `NOTICE` and `METHODOLOGY.md` name each one.
+
 The logs are committed to the repository as JSON Lines (`.jsonl`) files. Each line is an independent JSON object, making the history easy to read, search, and process without credentials or a database.
 
 ## Directory layout

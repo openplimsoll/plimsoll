@@ -2,17 +2,34 @@ cff-version: 1.2.0
 title: >-
   From Free Weights to Reliable Tokens: the ten layers of open-model inference, and the discipline forming around them
 message: >-
-  If you use this work, please cite the archived record, which covers the paper, the
-  calculator and the price dataset together.
+  If you use this work, please cite the archived paper. The calculator and the
+  dataset live in this repository and are not yet in the deposit.
 type: software
 authors:
   - given-names: Hariprasad
     family-names: Sudharshan
     orcid: 'https://orcid.org/0009-0002-7037-1408'
+# Two DOIs, because Zenodo mints two and they do not do the same job. The concept
+# DOI is the one to cite: it resolves to whichever version is newest, which is what
+# a reader wants when the paper has been corrected three times. The version DOI
+# pins v1 and will go on serving v1 after the next deposit. Verified against
+# https://zenodo.org/api/records/24516238 (conceptdoi) and DataCite's HasVersion
+# relation on ...237, not inferred from the numbering.
+#
+# Everywhere else in this repository used to cite the version DOI — the README
+# badge, the licence files, the app's "Cite (DOI)" link, the paper's own how-to-cite
+# block, and a test that pinned it. They now cite the concept DOI, and
+# test/paper-consistency.test.js fails on any new occurrence of the version DOI that
+# is not one of a handful of sites naming it as the v1 pin. The remaining honest
+# uses of ...238 are here, in that allow list, and in docs/foundation-readiness.md,
+# which records the finding.
 identifiers:
   - type: doi
+    value: '10.5281/zenodo.24516237'
+    description: Concept DOI — always resolves to the newest archived version
+  - type: doi
     value: '10.5281/zenodo.24516238'
-    description: Archived record — paper, calculator and dataset
+    description: Version DOI — v1, the October 2026 deposit, one PDF of the paper
 repository-code: 'https://github.com/openplimsoll/plimsoll'
 url: 'https://plimsoll.onrender.com'
 abstract: >-
@@ -47,8 +64,34 @@ license:
   - Apache-2.0
   - CC-BY-4.0
 license-url: 'https://github.com/openplimsoll/plimsoll/blob/main/LICENSE-CONTENT'
+# These describe THIS REPOSITORY at tag v0.1.0, not the Zenodo deposit. The deposit
+# carries no version string at all — the live record reports `version: null`, issued
+# 2026-10 — so there is nothing here to copy from it, and inventing one would be
+# worse than leaving the software's own release numbers in place. `preferred-citation`
+# below is what describes the deposit, and it is what citation tooling resolves.
 version: 0.1.0
 date-released: '2026-12-02'
+# Without this, `type: software` makes every citation tool and funder publication
+# count classify the project's flagship artefact as software. The archived record is
+# a preprint; this block says so, so the paper counts as a paper where counting
+# matters, and the software metadata above stays true about the software.
+preferred-citation:
+  type: article
+  title: >-
+    From Free Weights to Reliable Tokens: the ten layers of open-model
+    inference, and the discipline forming around them
+  authors:
+    - given-names: Hariprasad
+      family-names: Sudharshan
+      orcid: 'https://orcid.org/0009-0002-7037-1408'
+  year: 2026
+  month: 10
+  doi: '10.5281/zenodo.24516237'
+  url: 'https://doi.org/10.5281/zenodo.24516237'
+  notes: >-
+    Preprint, archived on Zenodo. The deposit currently serves the October 2026
+    text, which predates three corrections recorded in Appendix C; the current
+    text is docs/from-free-weights-to-reliable-tokens.md in the repository.
 references:
   - type: article
     title: >-
@@ -59,11 +102,17 @@ references:
         family-names: Sudharshan
     year: 2026
     notes: >-
-      Working paper, https://doi.org/10.5281/zenodo.24516238. Full text at docs/from-free-weights-to-reliable-tokens.md and served at
+      Working paper, https://doi.org/10.5281/zenodo.24516237. Full text at docs/from-free-weights-to-reliable-tokens.md and served at
       https://plimsoll.onrender.com/paper.md
+  # The range here is the PINNED copy's, deliberately. server/price-history.json is
+  # rebuilt from git on every refresh, so its window slides and old points drop off
+  # the front — a citation to it resolves to different data every month. The frozen
+  # copy the paper reads is the one that can be cited, and the range below is
+  # asserted against that file by test/paper-figures-in-prose.test.js, so a re-pin
+  # has to move this line too.
   - type: data
     title: >-
-      Per-model LLM API price series, 2025-01 to 2026-07, reconstructed from the
+      Per-model LLM API price series, 2025-01 to 2026-09, reconstructed from the
       LiteLLM price file's git history
     authors:
       - given-names: Hariprasad
@@ -71,5 +120,7 @@ references:
     year: 2026
     notes: >-
       21 dated observations across 19-49 models, normalised through the same
-      matcher the live tool uses. server/price-history.json, rebuilt by
-      server/backfill-history.js
+      matcher the live tool uses. The citable copy is
+      server/paper-price-history.json, pinned; server/price-history.json is the
+      same reconstruction on a sliding window, rebuilt by
+      server/backfill-history.js. CC BY 4.0, like the rest of data/.

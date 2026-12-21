@@ -4,12 +4,46 @@
 
 Please do not open a public issue for a security problem.
 
-Use GitHub's [private vulnerability reporting](../../security/advisories/new), which
-notifies the maintainer without disclosing the detail publicly. If that is
-unavailable to you, open an issue saying only that you have a security report and
-asking for a contact route.
+**Preferred:** GitHub's [private vulnerability reporting](../../security/advisories/new),
+which notifies the maintainer without disclosing the detail publicly.
 
-Expect an acknowledgement within a week.
+**If that link does not open a form for you**, the feature is a repository setting
+and may not be switched on. In that case email the maintainer directly. The address
+is the one on every commit in this repository — `git log -1 --format=%ae` prints it
+from a clone — which is a deliberately low-tech route, but it is a real one and it
+does not depend on a toggle. Put `security` in the subject.
+
+There is no role alias (`security@…`) yet, and there is no second person to escalate
+to. Both are gaps rather than oversights and are recorded as such in
+[`docs/foundation-readiness.md`](docs/foundation-readiness.md). A reporter is
+entitled to know that a report currently reaches exactly one human.
+
+**What helps.** What you did, what happened, which URL or file, and what you think
+an attacker gets. A reproduction beats a scanner line. If you are unsure whether
+something is in scope, send it anyway — a wrong guess costs a short reply.
+
+## What to expect, and when
+
+| Stage | Commitment |
+|---|---|
+| Acknowledgement | Within **7 days** |
+| An assessment — in scope or not, and roughly how bad | Within **14 days** of acknowledgement |
+| A fix, or a dated plan for one | Within **90 days** for anything confirmed |
+| Credit | Named in the advisory and the release notes, unless you ask not to be |
+
+Those are deliberately slower than the figures a funded project would publish. One
+person maintains this, sometimes with weeks between sittings, and a 24-hour promise
+nobody can keep is worth less than a week-long one that holds. If a deadline here
+passes in silence, that is a reason to chase, and a reason to disclose publicly once
+90 days have run.
+
+**Safe harbour.** Research done in good faith against this project's own code or its
+public demo — finding it, reproducing it, reporting it privately — will not be met
+with a complaint or a legal threat. Three things fall outside that: don't test
+against the third-party feeds this project reads (LiteLLM, OpenRouter, Vast.ai —
+they are other people's infrastructure and not ours to authorise), don't run volume
+or denial-of-service traffic at the demo, and don't access, alter or retain anyone
+else's data.
 
 ## Scope
 

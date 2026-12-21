@@ -193,6 +193,14 @@ That appends a `Signed-off-by:` line. By adding it you assert the
 otherwise have the right to contribute it under this project's licence. It is one
 line, there is nothing to sign, and no copyright is assigned to anyone.
 
+**This project has two licences, and your sign-off covers both:** code under
+Apache-2.0, and prose or data under CC BY 4.0 — the paper, the essays, and
+everything in [`data/`](data/LICENSE), including a benchmark you submit. That used
+to be one sentence at the very end of this file, which is not where anybody reads
+it. If you are submitting a measurement,
+[`data/benchmarks/README.md`](data/benchmarks/README.md) spells out what gets
+published alongside it and for how long.
+
 Forgot? Nothing is lost:
 
 ```bash

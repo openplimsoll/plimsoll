@@ -23,6 +23,15 @@ import { dirname, join, relative } from 'node:path'
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const PAPER = join(ROOT, 'docs', 'from-free-weights-to-reliable-tokens.md')
 
+// Zenodo mints two DOIs per record and they do not do the same job. The concept DOI
+// resolves to whichever version is newest; the version DOI is frozen to one deposit
+// and goes on serving it forever. Which is which is read off the record — the API at
+// https://zenodo.org/api/records/24516238 reports `conceptdoi: 10.5281/zenodo.24516237`
+// — and never off the numbering, because here they differ by one digit and the
+// repository guessed wrong for months.
+const CONCEPT_DOI = '10.5281/zenodo.24516237'
+const VERSION_DOI_DIGITS = '24516238'
+
 // Claims the paper has withdrawn or narrowed, and must not reappear anywhere.
 const RETRACTED = [
   {
@@ -49,8 +58,9 @@ const RETRACTED = [
   },
   {
     phrase: 'zenodo.XXXXXXX',
-    why: 'The placeholder DOI. The paper is archived; the real DOI is 10.5281/zenodo.24516238.',
-    say: 'Use the real DOI.'
+    why: 'The placeholder DOI. The paper is archived; the DOI to cite is the concept DOI, ' +
+         '10.5281/zenodo.24516237.',
+    say: 'Use the concept DOI.'
   }
 ]
 
@@ -172,11 +182,153 @@ describe('the app says nothing the paper has retracted', () => {
   })
 })
 
+// WHICH DOI A CITATION POINTS AT.
+//
+// `docs/releasing.md` told the maintainer to keep citing `...24516238` "because it
+// always resolves to the newest version". That is the version DOI, and the sentence
+// is the exact inverse of the truth, so fourteen citation sites — the README badge,
+// the licence files, NOTICE, the app's "Cite (DOI)" link, the paper's own how-to-cite
+// block — pointed at a frozen v1. The old version of the test below *enforced* it: it
+// asserted the paper carried `...238`, so correcting the paper would have gone red.
+//
+// A plain "the paper cites ...237" assertion would not have caught that, because the
+// failure was never a missing DOI; it was the wrong one present, in many files, each
+// of which read like a reasonable citation. So the scan is the other way round: the
+// version DOI may appear only where something is deliberately naming v1 or the record
+// itself, and every such site is listed here with its reason. Anything else is a
+// citation that will freeze on the superseded deposit the moment v2 lands.
+//
+// Matching is on the bare digits, not on `10.5281/zenodo.24516238`. The README badge
+// writes the DOI percent-encoded as `10.5281%2Fzenodo.24516238`, which a scan for the
+// slashed form reports clean — a validator that cannot see the load-bearing site.
+const VERSION_DOI_ALLOWED = [
+  {
+    context: 'zenodo.org/api/records/24516238',
+    why: 'The record\'s API URL. It identifies the deposit, which is how the concept DOI ' +
+         'was established in the first place; it is not a citation of it.'
+  },
+  {
+    context: "value: '10.5281/zenodo.24516238'",
+    why: 'CITATION.cff lists both DOIs on purpose, each labelled. Dropping the version ' +
+         'DOI would lose the pin to v1, which is what cites the text as deposited.'
+  },
+  {
+    context: "citation.includes('10.5281/zenodo.24516238')",
+    why: 'test/paper-figures-in-prose.test.js asserts CITATION.cff still lists the v1 pin. ' +
+         'A test proving a line is present has to name it.'
+  },
+  {
+    context: '`...24516238` was the concept DOI',
+    why: 'docs/releasing.md quotes the instruction it is correcting. Naming the wrong ' +
+         'answer is how the next maintainer recognises it.'
+  },
+  {
+    context: '`"doi": "10.5281/zenodo.24516238"`',
+    why: 'docs/prompts/verify-concept-doi.md records the API response that settled it.'
+  },
+  {
+    context: 'cites `10.5281/zenodo.24516238` and describes it',
+    why: 'The same prompt, stating the question as it was asked. The prompt is kept for ' +
+         'its method, so it keeps the premise it was written with.'
+  },
+  {
+    context: 'Is `24516238` the concept DOI',
+    why: 'Same prompt, the question itself.'
+  },
+  {
+    context: 'record 24516238 reports',
+    why: 'docs/foundation-readiness.md records the finding and the evidence for it.'
+  }
+]
+
+// Surfaces that tell a reader how to cite this work. Each must carry the concept DOI
+// — the scan above only proves the wrong DOI is gone, which a file that dropped the
+// citation entirely would also satisfy.
+const CITING_SURFACES = [
+  'README.md', 'CITATION.cff', 'NOTICE', 'LICENSE-CONTENT', 'data/LICENSE',
+  'GOVERNANCE.md', 'METHODOLOGY.md', 'scripts/make-methodology.mjs',
+  'client/src/App.jsx', 'docs/whitepaper.md', 'docs/releasing.md',
+  'docs/from-free-weights-to-reliable-tokens.md'
+]
+
+// The retraction scan above reaches prose and code. It does not reach the citation
+// metadata and licence files, which is precisely where a citation lives, so they are
+// added here by name. This file is left out for the reason EXEMPT gives: it is the
+// allow list, and a list of permitted sites cannot be read as a site.
+const DOI_FILES = [
+  ...new Set([
+    ...files.map((f) => relative(ROOT, f).replace(/\\/g, '/')),
+    ...CITING_SURFACES
+  ])
+].filter((f) => f !== 'test/paper-consistency.test.js').sort()
+
+describe('citations point at the DOI that follows new versions', () => {
+  test('the version DOI appears only where it is named as the v1 pin', () => {
+    const hits = []
+    for (const rel of DOI_FILES) {
+      let text
+      try { text = readFileSync(join(ROOT, rel), 'utf8') } catch { continue }
+      // Offsets the allow list covers, so an occurrence is judged by the text around
+      // it rather than by the line it happens to land on. Table rows in
+      // foundation-readiness.md run to 900 characters and carry several.
+      const allowed = []
+      for (const { context } of VERSION_DOI_ALLOWED) {
+        let at = text.indexOf(context)
+        while (at !== -1) {
+          allowed.push([at, at + context.length])
+          at = text.indexOf(context, at + 1)
+        }
+      }
+      for (const m of text.matchAll(new RegExp(VERSION_DOI_DIGITS, 'g'))) {
+        if (allowed.some(([s, e]) => m.index >= s && m.index < e)) continue
+        const line = text.slice(0, m.index).split('\n').length
+        hits.push(`${rel}:${line}`)
+      }
+    }
+    assert.deepEqual(hits, [],
+      `\nThe version DOI (...${VERSION_DOI_DIGITS}) appears outside the allow list:\n  ` +
+      hits.join('\n  ') + '\n\n' +
+      `It is frozen to the v1 deposit. Cite ${CONCEPT_DOI}, the concept DOI, which ` +
+      'resolves to whichever version is newest.\nIf this occurrence deliberately names ' +
+      'v1 or the record itself, add it to VERSION_DOI_ALLOWED with a reason.\n')
+  })
+
+  test('every surface that says how to cite carries the concept DOI', () => {
+    const without = CITING_SURFACES.filter((f) => {
+      try { return !readFileSync(join(ROOT, f), 'utf8').includes(CONCEPT_DOI) } catch { return true }
+    })
+    assert.deepEqual(without, [],
+      `\nThese name no concept DOI, so either the citation is gone or the file is:\n  ` +
+      without.join('\n  ') + '\n')
+  })
+
+  // The scan swallows a read error per file. A renamed entry would be scanned in
+  // silence and report clean, which is the failure mode this repository keeps hitting.
+  test('every file the DOI scan claims to cover exists', () => {
+    const missing = DOI_FILES.filter((f) => {
+      try { readFileSync(join(ROOT, f)); return false } catch { return true }
+    })
+    assert.deepEqual(missing, [], 'the DOI scan names files this repository does not have')
+  })
+
+  // An allowed site that outlives the text it excuses is a hole nobody can see — the
+  // same rule PAPER_ALLOWED runs under. Fix the line, delete the entry, or go red.
+  test('every site the version DOI is excused at is still there', () => {
+    const corpus = DOI_FILES.map((f) => {
+      try { return readFileSync(join(ROOT, f), 'utf8') } catch { return '' }
+    }).join('\n')
+    const stale = VERSION_DOI_ALLOWED.filter((e) => !corpus.includes(e.context))
+    assert.deepEqual(stale.map((e) => e.context), [],
+      '\nVERSION_DOI_ALLOWED excuses text no scanned file contains. Delete them:\n  ' +
+      stale.map((e) => `${e.context}\n    was allowed because: ${e.why}`).join('\n  ') + '\n')
+  })
+})
+
 describe('the paper and the app agree on what is measured', () => {
   const paper = readFileSync(PAPER, 'utf8')
 
   test('the paper still carries the DOI the repository cites', () => {
-    assert.ok(paper.includes('10.5281/zenodo.24516238'), 'the paper must cite its own archived DOI')
+    assert.ok(paper.includes(CONCEPT_DOI), 'the paper must cite its own archived DOI')
   })
 
   // The grade the paper publishes for throughput, read off the one row that is the

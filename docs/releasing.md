@@ -84,7 +84,7 @@ point.
 The deposit lives under the maintainer's Zenodo account, so this step cannot be
 automated from CI or delegated.
 
-1. Open the concept DOI: <https://doi.org/10.5281/zenodo.24516238>
+1. Open the concept DOI: <https://doi.org/10.5281/zenodo.24516237>
 2. **New version** — this preserves the concept DOI and mints a new version DOI.
    Never edit the existing version in place; a published record must stay
    retrievable as cited.
@@ -104,8 +104,20 @@ version: X.Y.Z
 date-released: 'YYYY-MM-DD'   # the Zenodo publication date
 ```
 
-Leave `identifiers` pointing at the **concept** DOI (`10.5281/zenodo.24516238`). It
-always resolves to the newest version, which is what a citing author wants.
+Leave the **concept** DOI (`10.5281/zenodo.24516237`) first in `identifiers`. It is
+the one that resolves to whichever version is newest, which is what a citing author
+wants. The version DOI minted by step 4 goes below it, labelled as the pin to that
+one deposit.
+
+Zenodo's two DOIs differ by one digit here, and this file told the maintainer for
+months that `...24516238` was the concept DOI "because it always resolves to the
+newest version". It is the version DOI — v1's — and the Zenodo API says so directly:
+`https://zenodo.org/api/records/24516238` reports `"conceptdoi":
+"10.5281/zenodo.24516237"`. Read it off the record, never off the numbering; a
+concept DOI is not reliably the lower number, and the whole repository had frozen on
+v1 before anyone checked. `test/paper-consistency.test.js` now fails if the version
+DOI reappears anywhere that reads as a citation, so this instruction cannot quietly
+go wrong again.
 
 ---
 

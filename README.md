@@ -4,13 +4,13 @@
 the identical weights from a neocloud?** plimsoll answers that for your workload,
 and shows every number's source and confidence.
 
-**[Try it → plimsoll.onrender.com](https://plimsoll.onrender.com)** · **[Read the paper → PDF](https://plimsoll.onrender.com/paper.pdf)** · [DOI](https://doi.org/10.5281/zenodo.24516238)
+**[Try it → plimsoll.onrender.com](https://plimsoll.onrender.com)** · **[Read the paper → PDF](https://plimsoll.onrender.com/paper.pdf)** · [DOI](https://doi.org/10.5281/zenodo.24516237)
 
 [![CI](https://github.com/openplimsoll/plimsoll/actions/workflows/ci.yml/badge.svg)](https://github.com/openplimsoll/plimsoll/actions/workflows/ci.yml)
 [![CodeQL](https://github.com/openplimsoll/plimsoll/actions/workflows/codeql.yml/badge.svg)](https://github.com/openplimsoll/plimsoll/actions/workflows/codeql.yml)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/openplimsoll/plimsoll/badge)](https://scorecard.dev/viewer/?uri=github.com/openplimsoll/plimsoll)
 [![Weekly data refresh](https://github.com/openplimsoll/plimsoll/actions/workflows/refresh-data.yml/badge.svg)](https://github.com/openplimsoll/plimsoll/actions/workflows/refresh-data.yml)
-[![DOI](https://img.shields.io/badge/DOI-10.5281%2Fzenodo.24516238-blue)](https://doi.org/10.5281/zenodo.24516238)
+[![DOI](https://img.shields.io/badge/DOI-10.5281%2Fzenodo.24516237-blue)](https://doi.org/10.5281/zenodo.24516237)
 [![License: Apache 2.0](https://img.shields.io/badge/code-Apache%202.0-blue.svg)](LICENSE)
 [![Content: CC BY 4.0](https://img.shields.io/badge/paper%20%26%20data-CC%20BY%204.0-lightgrey.svg)](LICENSE-CONTENT)
 
@@ -74,14 +74,20 @@ the model assumed adding GPUs added throughput.
 
 ## Cite this work
 
-Archived on Zenodo with a versioned DOI covering the paper, the calculator and the
-price dataset together. Cite the DOI rather than a URL — the DOI is permanent and
-version-specific, the deployment host is neither.
+Archived on Zenodo with a versioned DOI. Cite the DOI rather than a URL — the DOI is
+permanent and version-specific, the deployment host is neither.
+
+**What the archived record actually holds, as of 2026-12-19: one PDF of the paper.**
+It does not hold the calculator or the price dataset, and four files in this
+repository used to say it did. Depositing the software and the dataset is tracked in
+[`docs/foundation-readiness.md`](docs/foundation-readiness.md); until it happens,
+reproducing the figures means cloning this repository, which takes about ten seconds
+and needs no credentials.
 
 ```
 Sudharshan, H. (2026). From Free Weights to Reliable Tokens: the ten layers of
 open-model inference, and the discipline forming around them. Zenodo.
-https://doi.org/10.5281/zenodo.24516238
+https://doi.org/10.5281/zenodo.24516237
 ```
 
 Also on [ResearchGate](https://www.researchgate.net/publication/418182462) ·
@@ -127,7 +133,11 @@ It says it now.
 
 **Licensing.** Source code is Apache 2.0 ([`LICENSE`](LICENSE), with
 [`NOTICE`](NOTICE)). The paper and the reconstructed price series are CC BY 4.0
-([`LICENSE-CONTENT`](LICENSE-CONTENT)). Released under MIT until December 2026;
+([`LICENSE-CONTENT`](LICENSE-CONTENT)), and so is everything under
+[`data/`](data/LICENSE) — the price CSV, the observation log and the contributed
+measurements — which until December 2026 sat under the code licence by default.
+The name itself is unregistered and uncleared; [`TRADEMARKS.md`](TRADEMARKS.md)
+says what that means for a fork. Released under MIT until December 2026;
 [`LICENSE-MIT-HISTORICAL`](LICENSE-MIT-HISTORICAL) explains what that means for
 earlier revisions.
 
@@ -143,13 +153,12 @@ offer. Pre-December-2026 revisions remain available under MIT if you prefer them
 
 **Taking the argument, a figure, a table, or the price series?** That is CC BY 4.0,
 which *requires* attribution: credit the author, link the licence, and say if you
-changed anything. Please cite the archived record rather than linking the site — it
-covers the paper, the calculator and the dataset together, and it survives the URL
-moving:
+changed anything. Please cite the archived record rather than linking the site — a
+DOI survives the URL moving, which a deployment host does not:
 
 > Sudharshan, H. *From Free Weights to Reliable Tokens: the ten layers of
 > open-model inference, and the discipline forming around them.* Working paper.
-> DOI: [10.5281/zenodo.24516238](https://doi.org/10.5281/zenodo.24516238)
+> DOI: [10.5281/zenodo.24516237](https://doi.org/10.5281/zenodo.24516237)
 
 [`CITATION.cff`](CITATION.cff) carries machine-readable metadata, and GitHub's
 "Cite this repository" button generates BibTeX and APA from it.

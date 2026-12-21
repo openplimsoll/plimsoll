@@ -12,7 +12,7 @@ main way it could go wrong.
 Open to pull requests from anyone, including ones that prove it wrong. Decisions are
 technical and are settled by evidence: a number is right or it is not.
 
-**The paper** — [*From Free Weights to Reliable Tokens*](https://doi.org/10.5281/zenodo.24516238),
+**The paper** — [*From Free Weights to Reliable Tokens*](https://doi.org/10.5281/zenodo.24516237),
 a published argument under a named author with a DOI. Corrections are welcome and
 credited; its prose and its argument are the author's. A paper whose claims are
 edited by committee is not a paper, and a DOI'd record cannot be quietly rewritten.
@@ -65,6 +65,106 @@ performed by silence.
 
 **This is wanted, not tolerated.** A project with one maintainer dies when that
 person gets busy.
+
+One honest problem with that path: **step 2 has never been performed by anyone.**
+Across every pull request in this repository the only review events are the
+maintainer's and a security bot's. Nobody outside has been given the access or the
+request that would let them meet the criterion, so the path is documented and
+unwalkable, which is a different failure from the path being absent. The fix is on
+the maintainer, not on the candidate: ask someone to review, and give them the
+rights to do it with, before asking them to have done it.
+
+## Stepping down, going quiet, and what happens if nobody is here
+
+The section above is the way in. This is the way out, and until December 2026 there
+was not one — which was [#60](https://github.com/openplimsoll/plimsoll/issues/60),
+and it is the first thing anyone assessing this project for a transfer asks about.
+
+Written for a project that currently has **one** maintainer. It does not invent a
+committee, a board or a quorum, because there is nobody to put in them and a
+governance document describing a body that does not exist is worse than one
+describing none.
+
+### Going inactive, on purpose
+
+Say so, in an issue titled so it can be found, with a date you expect to be back or
+"indefinitely". Nothing is held against it. Stepping back is normal; the only
+version that costs anyone anything is going quiet, because then nobody can tell the
+difference between a busy month and an abandonment.
+
+### Dormancy, by the calendar rather than by judgement
+
+The project is **dormant** when no maintainer has responded to an issue or a pull
+request for **90 days**. That is a number rather than a feeling so that somebody
+other than the maintainer can apply it.
+
+Anyone may open an issue titled `Dormancy check` once that has happened, naming the
+dates. If 30 further days pass with no maintainer response, dormancy is established
+and the following hold:
+
+- **The automated jobs keep running** and should be left alone. The daily
+  observation log, the weekly data refresh, the drift check and CodeQL all run
+  unattended and have survived two multi-week gaps already. They are the reason a
+  dormant repository is still producing something.
+- **The archive is frozen.** No new Zenodo version can be cut — see the custody
+  table below — so the DOI goes on serving whatever it last served. Anyone citing it
+  during dormancy gets that version, which is a reason to cut a version *before* a
+  gap, not during one.
+- **A fork is the legitimate response**, not a fault. Apache 2.0 and CC BY 4.0 both
+  permit it outright. [`TRADEMARKS.md`](TRADEMARKS.md) says what a fork may call
+  itself, which is the only part the licences do not settle.
+
+### What a successor would receive, and what they would not
+
+Stated now, while it is cheap, rather than discovered during an actual handover.
+
+| Asset | Who holds it today | What a successor gets | What breaks without a handover |
+|---|---|---|---|
+| GitHub org `openplimsoll` and this repository | @brettleehari, sole owner and sole collaborator | Transferable in full, including issues, history and Actions | The org has one member; losing that account loses admin on everything in it |
+| Zenodo deposit and the DOI | The maintainer's personal Zenodo account | **Not transferable by anyone else.** Zenodo records cannot be re-pointed by a third party | No new version can be cut; the DOI serves the last deposit permanently |
+| `plimsoll.onrender.com` deployment | The maintainer's Render account, `autoDeploy` from `main` | Transferable, or re-creatable from `render.yaml` in an afternoon | The public demo stops; nothing else does, because the paper and the figures reproduce offline from a clone |
+| CI secrets (`ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`, `OPENROUTER_API_KEY`, `VAST_API_KEY`) | The maintainer, as personal keys | Replaceable with the successor's own | The Claude review workflow and the authenticated OpenRouter pull stop; the OAuth token in particular expires on its own during exactly the dormancy it would be needed in. The benchmark workflow is dispatched by hand and spends money, so it should stay stopped |
+| The paper's authorship | The named author | Nothing. Authorship does not transfer | Nothing — a successor maintains the tool and may publish their own corrections under their own name |
+
+The split matters: **everything except the DOI and the author's name is
+recoverable.** The code, the dataset, the figures and the test suite are in the
+repository and reproduce from a clean clone with no credentials. A successor who
+received nothing but a fork would lose the archive and the deployment, and would
+keep the thing the project is actually for.
+
+### Transfer to a neutral steward
+
+The maintainer is willing to transfer the repository, the org and the name to a
+neutral custodian, on these conditions:
+
+1. **Nobody selling one side of the comparison.** Not a GPU provider, not a
+   neocloud, not an inference gateway, not a lab whose model is in the catalogue.
+   The project's only real asset is that it is disinterested, and a custodian with a
+   position in the answer destroys it more thoroughly than a dormant repository
+   would.
+2. **The correction record survives.** Appendix C, `CHANGELOG.md` and
+   `docs/measurement-log.md` stay, including the entries unflattering to the
+   project. A custodian who would tidy those away is the wrong custodian.
+3. **The grading discipline survives.** `measured` is not awarded for fetching
+   something, and `verified` is not awarded to the operator who ran the measurement.
+4. **The paper stays attributed**, and its prose stays the author's, as described at
+   the top of this document.
+
+No approach has been made to anyone, and this paragraph is not an application. It is
+here because the question "would you hand it over, and on what terms" is asked early
+and is cheap to answer in advance.
+
+### What is not written here
+
+- **No named successor.** Naming one requires the person to agree first, and nobody
+  has been asked. This is the single most valuable thing missing from this document
+  and it cannot be fixed by writing.
+- **No second credential holder**, for the same reason.
+- **No escalation route for a complaint about the maintainer.**
+  [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) promises one and the body it promises
+  does not exist. That is tracked in
+  [`docs/foundation-readiness.md`](docs/foundation-readiness.md) rather than papered
+  over here.
 
 ## Authorship and credit
 
