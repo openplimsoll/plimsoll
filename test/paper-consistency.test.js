@@ -148,6 +148,21 @@ const PAPER_ALLOWED = [
          'and so this list goes red when the heading is fixed and the entry is not. ' +
          'Retitling §6 is an editorial change to the archived paper, which this list ' +
          'cannot make for it. Tracked as #121 — named, not deferred in silence.'
+  },
+  {
+    line: "**There is no universal break-even.** Holding the model, the hardware and the token volume constant and varying only the *shape* of the workload — chat, RAG, agentic, coding, reasoning, batch — moves the answer from **1.7× to 3.9×**. Workload shape moves the result more than model choice does, because it determines the prefill-to-decode ratio, how much prefix is reusable, and how many requests are in flight holding KV cache. *This range was published as 1.7× to 6.0×; the upper bound is withdrawn and the reason is recorded in §5.1.*",
+    why: 'A retraction notice has to quote the figure it withdraws, or the reader cannot ' +
+         'tell what changed. This is the one-line pointer in the summary; the full ' +
+         'correction is in 5.1 and is listed below. Exempting the LINE rather than the ' +
+         'file is the point: a withdrawn figure reappearing anywhere else in the paper ' +
+         'still fails.'
+  },
+  {
+    line: "**A correction to the reasoning row, and to the spread it set.** Earlier versions of this table reported the reasoning row at **twenty GPUs, $2.09 and 6.0×**, and the headline spread as **1.7× to 6.0×, 3.5-fold**. Those figures are withdrawn. Concurrency here is a *fleet-wide* quantity — how many requests are in flight across the deployment at peak — but the model handed the full figure to **every replica** when sizing its KV cache, and then multiplied by the replica count. The reasoning row is the only published row that needs more than one replica, so it is the only one that shows it: it provisioned 1,380 GB of KV cache for a workload whose peak KV is 690 GB, exactly twice, and bought ten GPUs twice over. A request is in flight on one replica and its cache is held once. Sized that way the row is twelve GPUs at $1.34 and **3.9×**, and the spread is **1.7× to 3.9×, 2.2-fold**. The error inflated the most expensive shape, so it made the case against self-hosting look stronger than the model supports — and the §5.1 finding survives it, which is the only reason the correction is cheap. One figure outside this table moves with it, in the generated transcript rather than on these pages: Llama 3.3 70B at **fp16**, the unquantised reference printed beside §5's Table 1, falls from 4.05× to 3.28×. Same mechanism, a different two-replica fleet. No row of Table 1 itself moves, because at served precision each of them fits in one replica — which is exactly why this survived as long as it did.",
+    why: 'The correction itself. It names twenty GPUs, $2.09, 6.0x, 1.7x-6.0x and ' +
+         '3.5-fold because withdrawing a figure in silence is the thing this ' +
+         'repository does not do. Every phrase the scan catches here is quoted in ' +
+         'order to be disowned.'
   }
 ]
 const PAPER_REL = relative(ROOT, PAPER).replace(/\\/g, '/')
