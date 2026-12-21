@@ -3,3 +3,4 @@
 {"k":"obs","t":"2026-12-20","id":"gemma4-31b","v":{"in":0.17,"out":0.4,"cacheRead":0.1,"n":10,"providers":["cerebras","crusoe","deepinfra","friendliai","gmi","novita","sambanova","together_ai"]},"was":{"in":0.2,"out":0.4,"cacheRead":0.075,"n":9,"providers":["cerebras","deepinfra","friendliai","gmi","novita","sambanova","together_ai"]}}
 {"k":"obs","t":"2026-12-20","id":"gpt-5.6","v":{"in":5,"out":30,"cacheRead":0.5},"was":{"in":4,"out":20,"cacheRead":0.4}}
 {"k":"digest","t":"2026-12-20","checked":56,"moved":4,"asOf":"2026-12-20","live":true,"source":"LiteLLM model_prices_and_context_window.json (live)","feedKeys":4595,"medianIn":0.5}
+{"k":"digest","t":"2026-12-21","checked":56,"moved":0,"asOf":"2026-12-21","live":true,"source":"LiteLLM model_prices_and_context_window.json (live)","feedKeys":4595,"medianIn":0.5}
