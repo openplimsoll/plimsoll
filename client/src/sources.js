@@ -23,6 +23,18 @@
 // figures anyone here has physically measured are the GPU sweeps in data/benchmarks/,
 // and they are not yet anchors this model can use. That gap is the honest state of
 // the project, and it is why issues #6 and #35 are pinned.
+//
+// `covers` names the economics constants a layer accounts for, spelled exactly as
+// `ECONOMICS_DEFAULTS` in estimate.js spells them. It exists because this registry
+// had FOURTEEN rows and none of them was ops labour: the page titled "where every
+// number comes from" did not under-grade the largest single term in the published
+// verdict, it did not know the term existed. A missing row is worse than a wrong
+// grade, because a wrong grade is at least visible. `uncoveredInputs()` below is
+// what test/input-provenance.test.js uses to refuse the next one.
+
+// Dated because an estimate with no date is not reviewable — there is nothing to
+// say has gone stale.
+export const OPS_LABOUR_AS_OF = '2026-12-19'
 
 export const SOURCE_LAYERS = [
   {
@@ -106,7 +118,7 @@ export const SOURCE_LAYERS = [
     how: 'Dated constants, reviewed against public price guides. There is no open feed for hardware purchase prices, so this layer is not live and is labelled as a constant everywhere it appears.',
     confidence: 'published',
     refresh: 'manual, dated',
-    limitation: 'Purchase prices vary hugely by volume, region and vendor relationship. Node cost is an allocation, not a quote.',
+    limitation: 'Purchase prices vary hugely by volume, region and vendor relationship. Node cost is an allocation, not a quote. The term that capex is spread over is NOT part of this layer — street pricing says nothing about amortisation, so `amortMonths` is graded under Operations labour & own-fleet defaults instead.',
     usedFor: ['Owned-hardware capex', 'payback period']
   },
   {
@@ -142,7 +154,7 @@ export const SOURCE_LAYERS = [
     how: 'Assigned by hand from published benchmark results and provider positioning.',
     confidence: 'estimate',
     refresh: 'manual, dated',
-    limitation: 'NOT A BENCHMARK SCORE, and the only number here without a dated feed behind it. The industry reference (Artificial Analysis Intelligence Index) is not openly redistributable, and the open HuggingFace leaderboard is archived and covers no closed models — so nothing available ranks this catalog end to end. Treat a one-tier gap as noise.',
+    limitation: 'NOT A BENCHMARK SCORE, and one of the two layers here with no dated feed behind it — the other being Operations labour & own-fleet defaults. The industry reference (Artificial Analysis Intelligence Index) is not openly redistributable, and the open HuggingFace leaderboard is archived and covers no closed models — so nothing available ranks this catalog end to end. Treat a one-tier gap as noise.',
     usedFor: ['The mix planner’s quality bar', 'catalog sorting']
   },
   {
@@ -166,9 +178,26 @@ url: 'https://www.iea.org/data-and-statistics/charts/estimated-final-electricity
   how: 'Published regional benchmark sources. Preset values use published figures or range midpoints; users can edit both cost inputs.',
   confidence: 'published',
   refresh: 'manual, dated',
-  limitation: 'Electricity benchmarks represent large industrial customers, not every local tariff. Colocation values are market asking-rent benchmarks; derived midpoints are not direct quotes.',
-  usedFor: ['Owned-hardware electricity cost', 'Owned-hardware colocation cost']
+  limitation: 'Electricity benchmarks represent large industrial customers, not every local tariff. Colocation values are market asking-rent benchmarks; derived midpoints are not direct quotes. The shipped defaults are not themselves presets: $0.12/kWh and $150/kW·month sit outside the regional table (US colocation is $200, Paris $167.5, Chennai $91.8), so a reader who never picks a region is priced on a round number rather than on a benchmark.',
+  usedFor: ['Owned-hardware electricity cost', 'Owned-hardware colocation cost'],
+  covers: ['kwhCost', 'spacePerKwMonth']
 },
+  {
+    id: 'ops-labour',
+    layer: 'Operations labour & own-fleet defaults',
+    what: 'What it costs to RUN the stack rather than to buy it: monthly staffing, the overhead percentage added on top, facility PUE, and the term capex is amortised over.',
+    // No source exists to link, so this points at the issue tracking the gap rather
+    // than at a feed — the one row here whose link is an admission, not a citation.
+    source: 'None. Our own defaults, chosen by us.',
+    url: 'https://github.com/openplimsoll/plimsoll/issues/58',
+    how: `Picked by hand, dated ${OPS_LABOUR_AS_OF}, and editable in the Advanced assumptions panel. $3,000/month is one engineer at a round, deliberately conservative rate — not a salary survey. 15% overhead, PUE 1.3 and a 36-month term are the same kind of number: defensible, and nothing published them.`,
+    confidence: 'estimate',
+    refresh: 'manual, dated',
+    // The limitation a reader most needs, because this layer decides the answer.
+    limitation: 'ASSUMED, NOT MEASURED, and load-bearing. docs/architecture.md §7 records staffing as roughly 86% of the headline self-host-versus-API gap (#58); at this calculator’s own defaults it is nearer 2% of the self-host bill. Both can be true — they are different workloads — and that spread is the point: the term that can carry the verdict is the one with no evidence behind it. `amortMonths: 36` is a financing assumption wearing a technical label, and no cost of capital is modelled, so a dollar in month 36 counts as a dollar today. Put your own numbers in.',
+    usedFor: ['Owned-hardware staffing cost', 'the overhead line on rent AND own', 'facility power draw', 'monthly capex amortisation'],
+    covers: ['personnelMonthly', 'overheadPct', 'pue', 'amortMonths']
+  },
 
   {
     id: 'routing',
@@ -195,6 +224,23 @@ url: 'https://www.iea.org/data-and-statistics/charts/estimated-final-electricity
     usedFor: ['Effective API rate', 'the discount sliders']
   }
 ]
+
+// Which economics constants no layer claims. Returned, not asserted, so that the
+// test can also check the reverse direction — a `covers` entry naming a constant
+// that no longer exists is a provenance claim about nothing, and it would let the
+// registry look complete while the real constant went ungraded.
+//
+// Written as a function over its inputs rather than over the module's own two
+// exports so the suite can hand it a constant set it controls. A checker that can
+// only ever be run against the passing case cannot be shown to fail.
+export function uncoveredInputs(defaults, layers) {
+  const claimed = new Set(layers.flatMap((l) => l.covers || []))
+  const keys = Object.keys(defaults)
+  return {
+    ungraded: keys.filter((k) => !claimed.has(k)),
+    stale: [...claimed].filter((k) => !keys.includes(k))
+  }
+}
 
 // Things we deliberately do NOT have. Listed publicly because a transparency page
 // that only lists strengths is marketing.

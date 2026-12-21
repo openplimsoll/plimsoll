@@ -80,13 +80,13 @@ can cite and one you can only consider.
 ${Object.entries(CONFIDENCE_META).map(([id, m]) => `| \`${id}\` | ${esc(m.note)} | ${counts[id] ?? 0} |`).join('\n')}
 
 ${s.rule ? `**The rule enforced throughout.** ${esc(s.rule)}\n` : ''}
-**${counts.estimate ?? 0} of ${layers.length} layers is an \`estimate\`.** Anything resting on it should be
+**${counts.estimate ?? 0} of ${layers.length} layers ${(counts.estimate ?? 0) === 1 ? 'is an' : 'are'} \`estimate\`${(counts.estimate ?? 0) === 1 ? '' : 's'}.** Anything resting on ${(counts.estimate ?? 0) === 1 ? 'it' : 'them'} should be
 read as directional. The live machine-readable form of this table is at
 [\`GET /api/sources\`](https://plimsoll.onrender.com/api/sources).
 
 ---
 
-## 2. The fourteen data layers
+## 2. The ${layers.length} data layers
 
 | # | Layer | Source | Grade | Refresh | Principal limitation |
 |---|---|---|---|---|---|

@@ -15,8 +15,8 @@ published, we did not measure it. `derived` means computed by us from a feed, wi
 method published. `published` means a real figure from a named third party, not
 machine-fetched. `estimate` means our own judgement, and is the weakest class.
 
-Current spread across the fourteen data layers: **0 measured, 4 observed, 3 derived,
-6 published, 1 estimate**. Those are the counts `GET /api/sources` returns; if this
+Current spread across the fifteen data layers: **0 measured, 4 observed, 3 derived,
+6 published, 2 estimate**. Those are the counts `GET /api/sources` returns; if this
 line disagrees with it, the endpoint is right.
 
 **Nothing is `measured`, and that is the honest number.** This paragraph previously
@@ -93,14 +93,23 @@ Editable in the UI, which is why this is not a correctness bug. But $0.12/kWh is
 roughly the US average and roughly **half** the German industrial rate, and
 electricity is first-order at high duty.
 
-**Grade:** `estimate`. **What would settle it:** cited regional tariff data.
-[Issue #25](https://github.com/openplimsoll/plimsoll/issues/25).
+Two of the six — `kwhCost` and `spacePerKwMonth` — trace to the regional benchmarks in
+`regionalCosts.js`, though the shipped defaults are not themselves presets: $150/kW·month
+is below every region in that table. The other four had **no row in the source registry
+at all** until the `ops-labour` layer was added; the page titled "where every number
+comes from" was silent about the largest single term in the verdict, which is worse
+than grading it wrongly.
+
+**Grade:** `estimate`. **What would settle it:** cited regional tariff data for the
+facilities figures; for staffing, a published operations-cost figure from anyone
+actually running a fleet. [Issue #25](https://github.com/openplimsoll/plimsoll/issues/25),
+[Issue #58](https://github.com/openplimsoll/plimsoll/issues/58).
 
 ## A-6 · The capability tier is editorial
 
 Which model counts as `frontier` versus `mid` versus `cheap` is a judgement, and it
-is the input the model shortlist rests on. It is the last `estimate` in the provenance
-table.
+is the input the model shortlist rests on. It is one of two `estimate` rows in the
+provenance table, the other being the operations-labour block in A-5.
 
 **Grade:** `estimate`. **What would settle it:** a cited public leaderboard, an
 in-house eval suite, or removing the dependency entirely — letting the user state

@@ -153,7 +153,7 @@ Always surface `pricesAsOf` and the relevant `caveats` to the user; never presen
 - **GPU rental is community-marketplace pricing.** `rentSpread.median` is below enterprise/contracted rates; quote the spread, not just the median.
 - **Check `secondSource` on `/api/decide`.** It compares our LiteLLM price against OpenRouter. If `agrees` is `false`, the two independent feeds disagree materially — say the cost is uncertain rather than quoting a point estimate. If `quantization.mixed` is true, the API median blends different serving precisions, so it is not like-for-like against a self-host precision.
 - **Cite provenance, don't assert authority.** This API aggregates public feeds; it does not measure. `/api/sources` grades every layer — quote the confidence class when a number matters.
-- **The capability tier is editorial, not measured** (`qualityBasis` on `/api/models`). It is the only number in the API without a dated feed behind it. Never present it as a benchmark score.
+- **The capability tier is editorial, not measured** (`qualityBasis` on `/api/models`). It is one of two things in the API with no dated feed behind it; the other is the operations-labour block (`/api/sources` → `ops-labour`), which carries the staffing, overhead, PUE and amortisation defaults. Never present it as a benchmark score.
 
 ## Human UI
 The same engine powers an interactive site (3D self-host-vs-neocloud-over-time view, break-even, sovereignty premium, open-model catalog) at the base URL.
