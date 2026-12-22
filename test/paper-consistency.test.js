@@ -61,6 +61,45 @@ const RETRACTED = [
     why: 'The placeholder DOI. The paper is archived; the DOI to cite is the concept DOI, ' +
          '10.5281/zenodo.24516237.',
     say: 'Use the concept DOI.'
+  },
+  // §5.1's third retraction. The reasoning row was sized with the fleet's whole
+  // concurrency charged to EVERY replica, so a two-replica fleet bought its KV
+  // cache twice: twenty GPUs where twelve serve the same traffic. Every figure
+  // that came off that row is withdrawn with it — the row, its $/1M, its
+  // multiple, and the headline spread whose upper bound it set. They are
+  // registered separately because they travel separately: the multiple reaches
+  // the figures, the prose reaches the whitepaper, and neither carries the other.
+  {
+    phrase: '6.0×',
+    why: '§5.1 withdrew the reasoning row and the spread it set. Concurrency is held once per ' +
+         'fleet, not once per replica, so the row is twelve GPUs at $1.34 and 3.9×.',
+    say: 'The reasoning row is 3.9×, and the spread across shapes is 1.7× to 3.9×.'
+  },
+  {
+    phrase: '6.0x',
+    why: 'The same withdrawn multiple, written the way code comments and plain-text output write it.',
+    say: 'Same: 3.9×, and a spread of 1.7× to 3.9×.'
+  },
+  {
+    phrase: '3.5-fold',
+    why: 'The spread between the cheapest and dearest workload shape, computed from the withdrawn ' +
+         '6.0× upper bound. Corrected to 2.2-fold.',
+    say: 'A 2.2-fold spread.'
+  },
+  {
+    phrase: 'three and a half times',
+    why: 'The same withdrawn spread in words, as the whitepaper wrote it.',
+    say: 'Shape moves the answer by a little over twice.'
+  },
+  {
+    phrase: 'reasoning twenty',
+    why: 'Figure 5\'s caption counted the withdrawn twenty-GPU reasoning fleet. It is twelve.',
+    say: 'Reasoning twelve.'
+  },
+  {
+    phrase: '$2.09',
+    why: 'The reasoning row\'s withdrawn unit cost, from the fleet that was costed twice. It is $1.34.',
+    say: '$1.34 per million billable tokens.'
   }
 ]
 
@@ -72,7 +111,12 @@ const RETRACTED = [
 // — while this file reported that same phrase clean. The name is lowercase because
 // that is what the repository holds; on a case-sensitive filesystem 'CLAUDE.md'
 // reads as a missing file, and a missing file here is scanned in silence.
-const SEARCH_DIRS = ['client/src', 'docs', 'server', 'scripts', 'test']
+//
+// client/public is here for the figures. They are prose too — a withdrawn number
+// printed on a bar is read by exactly the people the paper is correcting, and the
+// app serves its own copy of every figure from there, so scanning only docs/
+// would leave the published surface uncovered while the test reported green.
+const SEARCH_DIRS = ['client/src', 'client/public', 'docs', 'server', 'scripts', 'test']
 const SEARCH_FILES = ['README.md', 'SKILL.md', 'METHODOLOGY.md', 'CONTRIBUTING.md', 'GOVERNANCE.md', 'claude.md']
 const SKIP = new Set(['node_modules', 'dist', '.git'])
 // Historical records are allowed to quote what they caused to be changed:
@@ -104,6 +148,21 @@ const PAPER_ALLOWED = [
          'and so this list goes red when the heading is fixed and the entry is not. ' +
          'Retitling §6 is an editorial change to the archived paper, which this list ' +
          'cannot make for it. Tracked as #121 — named, not deferred in silence.'
+  },
+  {
+    line: "**There is no universal break-even.** Holding the model, the hardware and the token volume constant and varying only the *shape* of the workload — chat, RAG, agentic, coding, reasoning, batch — moves the answer from **1.7× to 3.9×**. Workload shape moves the result more than model choice does, because it determines the prefill-to-decode ratio, how much prefix is reusable, and how many requests are in flight holding KV cache. *This range was published as 1.7× to 6.0×; the upper bound is withdrawn and the reason is recorded in §5.1.*",
+    why: 'A retraction notice has to quote the figure it withdraws, or the reader cannot ' +
+         'tell what changed. This is the one-line pointer in the summary; the full ' +
+         'correction is in 5.1 and is listed below. Exempting the LINE rather than the ' +
+         'file is the point: a withdrawn figure reappearing anywhere else in the paper ' +
+         'still fails.'
+  },
+  {
+    line: "**A correction to the reasoning row, and to the spread it set.** Earlier versions of this table reported the reasoning row at **twenty GPUs, $2.09 and 6.0×**, and the headline spread as **1.7× to 6.0×, 3.5-fold**. Those figures are withdrawn. Concurrency here is a *fleet-wide* quantity — how many requests are in flight across the deployment at peak — but the model handed the full figure to **every replica** when sizing its KV cache, and then multiplied by the replica count. The reasoning row is the only published row that needs more than one replica, so it is the only one that shows it: it provisioned 1,380 GB of KV cache for a workload whose peak KV is 690 GB, exactly twice, and bought ten GPUs twice over. A request is in flight on one replica and its cache is held once. Sized that way the row is twelve GPUs at $1.34 and **3.9×**, and the spread is **1.7× to 3.9×, 2.2-fold**. The error inflated the most expensive shape, so it made the case against self-hosting look stronger than the model supports — and the §5.1 finding survives it, which is the only reason the correction is cheap. One figure outside this table moves with it, in the generated transcript rather than on these pages: Llama 3.3 70B at **fp16**, the unquantised reference printed beside §5's Table 1, falls from 4.05× to 3.28×. Same mechanism, a different two-replica fleet. No row of Table 1 itself moves, because at served precision each of them fits in one replica — which is exactly why this survived as long as it did.",
+    why: 'The correction itself. It names twenty GPUs, $2.09, 6.0x, 1.7x-6.0x and ' +
+         '3.5-fold because withdrawing a figure in silence is the thing this ' +
+         'repository does not do. Every phrase the scan catches here is quoted in ' +
+         'order to be disowned.'
   }
 ]
 const PAPER_REL = relative(ROOT, PAPER).replace(/\\/g, '/')
@@ -114,7 +173,10 @@ function walk(dir, out = []) {
     if (SKIP.has(name)) continue
     const full = join(dir, name)
     if (statSync(full).isDirectory()) walk(full, out)
-    else if (/\.(jsx?|mjs|md)$/.test(name)) out.push(full)
+    // .svg because the paper's figures carry published numbers as text, and a
+    // retracted figure that survives on a chart is read more often than one that
+    // survives in a paragraph.
+    else if (/\.(jsx?|mjs|md|svg)$/.test(name)) out.push(full)
   }
   return out
 }
