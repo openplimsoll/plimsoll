@@ -6,3 +6,4 @@
 {"k":"digest","t":"2026-12-21","checked":56,"moved":0,"asOf":"2026-12-21","live":true,"source":"LiteLLM model_prices_and_context_window.json (live)","feedKeys":4595,"medianIn":0.5}
 {"k":"obs","t":"2026-12-22","id":"minimax-m3","v":{"in":0.28,"out":1.1,"cacheRead":0.056,"n":13,"providers":["deepinfra","fireworks_ai","gmi","hyperbolic","nebius","novita","together_ai"]},"was":{"in":0.29,"out":1.15,"cacheRead":0.058,"n":12,"providers":["deepinfra","fireworks_ai","gmi","hyperbolic","nebius","novita","together_ai"]}}
 {"k":"digest","t":"2026-12-22","checked":56,"moved":1,"asOf":"2026-12-22","live":true,"source":"LiteLLM model_prices_and_context_window.json (live)","feedKeys":4628,"medianIn":0.5}
+{"k":"digest","t":"2026-12-23","checked":56,"moved":0,"asOf":"2026-12-23","live":true,"source":"LiteLLM model_prices_and_context_window.json (live)","feedKeys":4657,"medianIn":0.5}
