@@ -30,3 +30,11 @@
 {"k":"obs","t":"2026-12-23","id":"h200","v":{"median":4.15,"min":3.29,"max":5.26,"n":20},"was":{"median":4.15,"min":3.29,"max":5.26,"n":14}}
 {"k":"obs","t":"2026-12-23","id":"b200","v":{"median":7.5,"min":7.19,"max":9.69,"n":27},"was":{"median":7.5,"min":7.2,"max":9.69,"n":27}}
 {"k":"digest","t":"2026-12-23","checked":7,"moved":7,"asOf":"2026-12-23","live":true,"matched":7,"expected":7,"depthThreshold":0.25}
+{"k":"obs","t":"2026-12-24","id":"rtx4090","v":{"median":0.47,"min":0.07,"max":2.14,"n":62},"was":{"median":0.45,"min":0.07,"max":2,"n":60}}
+{"k":"obs","t":"2026-12-24","id":"rtx3090","v":{"median":0.17,"min":0.07,"max":0.35,"n":64},"was":{"median":0.19,"min":0.07,"max":0.35,"n":64}}
+{"k":"obs","t":"2026-12-24","id":"l40s","v":{"median":0.67,"min":0.47,"max":0.8,"n":24},"was":{"median":0.67,"min":0.47,"max":0.87,"n":29}}
+{"k":"obs","t":"2026-12-24","id":"a100","v":{"median":0.8,"min":0.41,"max":1.37,"n":56},"was":{"median":0.79,"min":0.41,"max":1.46,"n":60}}
+{"k":"obs","t":"2026-12-24","id":"h100","v":{"median":2.95,"min":1.73,"max":4.11,"n":17},"was":{"median":2.96,"min":1.79,"max":4.27,"n":19}}
+{"k":"obs","t":"2026-12-24","id":"h200","v":{"median":4.21,"min":3.29,"max":5.26,"n":23},"was":{"median":4.15,"min":3.29,"max":5.26,"n":20}}
+{"k":"obs","t":"2026-12-24","id":"b200","v":{"median":7.8,"min":7.5,"max":9.06,"n":26},"was":{"median":7.5,"min":7.19,"max":9.69,"n":27}}
+{"k":"digest","t":"2026-12-24","checked":7,"moved":7,"asOf":"2026-12-24","live":true,"matched":7,"expected":7,"depthThreshold":0.25}
