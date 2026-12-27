@@ -43,6 +43,11 @@ export default function App() {
   // automatic page-load counting sees exactly one hit no matter how much someone
   // reads. Count the view explicitly instead, as a virtual path, so "how many people
   // reached the paper" is answerable.
+  //
+  // The optional chaining is load-bearing now rather than defensive habit. The
+  // counter's script is injected at build time and only when GOATCOUNTER_ENABLE=1 was
+  // set, so in a default build — including the published image — `window.goatcounter`
+  // is simply absent and this call does nothing. See scripts/goatcounter-tag.mjs.
   React.useEffect(() => {
     const path = view === 'decide' ? '/' : `/${view}`
     const title = { decide: 'Estimate', budget: 'Budget', chain: 'The chain', paper: 'Paper' }[view] || view

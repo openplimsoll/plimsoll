@@ -116,7 +116,8 @@ them set. `.env.example` documents each one and where to get it.
 | `PORT` | the host | defaults to 3001 |
 | `TRUST_PROXY` | every per-IP rate limit, when anything proxies this process | defaults to `0` — no forwarded address is believed, limits key on the connecting socket |
 | `PUBLIC_URL` | dynamic share previews behind a proxy | uses the request host and forwarded protocol |
-| `GOATCOUNTER_MAX_PER_MINUTE` | the ceiling on analytics forwarded to GoatCounter | defaults to 300/minute (assumed, not measured); drops above it are published at `/api/stats` |
+| `GOATCOUNTER_ENABLE` | sending anything at all to GoatCounter, at build time and at run time | **unset means nothing is sent** — no script tag in the build, no forwarding from the server |
+| `GOATCOUNTER_MAX_PER_MINUTE` | the ceiling on analytics forwarded to GoatCounter, once it is enabled | defaults to 300/minute (assumed, not measured); drops above it are published at `/api/stats` |
 | `SUBSCRIBE_WEBHOOK_URL` | `POST /api/subscribe` | returns 503 rather than accepting an address it would then drop |
 | `SUBSCRIBE_WEBHOOK_AUTH` | same, if your endpoint needs auth | sent unauthenticated |
 | `OPENROUTER_API_KEY` | `npm run refresh:openrouter` | throughput and latency come back null, and the refresh refuses to write |
@@ -125,8 +126,42 @@ them set. `.env.example` documents each one and where to get it.
 | `GITHUB_TOKEN` | `npm run refresh:history` | 60 req/hr anonymous limit |
 
 Set them on the host, never in a committed file. `.env` is gitignored and must stay
-that way — this project keeps no shared credentials anywhere, including CI. Whoever
-runs something uses their own key.
+that way — no credential is committed to this repository, and whoever runs something
+locally uses their own key.
+
+This line used to read "keeps no shared credentials anywhere, **including CI**", and
+that was false. The GitHub repository holds secrets the maintainer supplied:
+`CLAUDE_CODE_OAUTH_TOKEN` is configured today, and `benchmark.yml`,
+`refresh-data.yml` and `claude-review.yml` reference `VAST_API_KEY`,
+`OPENROUTER_API_KEY` and `ANTHROPIC_API_KEY`. None of them are shared with
+contributors and a fork inherits none of them — which is the claim that is actually
+true, and it is worth less than the one it replaces. Said plainly because a deployment
+document that overstates its own hygiene is the document an auditor stops believing.
+
+### Analytics is opt-in, and was not
+
+`GOATCOUNTER_ENABLE` is the only switch, and unset means nothing leaves the process.
+
+Until recently the condition was `NODE_ENV === 'production'` with an undocumented
+`GOATCOUNTER_DISABLE` as the way out, and `Dockerfile` sets `NODE_ENV=production`.
+So the published image contacted `gc.zgo.at` on the first request for `/paper.md`,
+`/SKILL.md`, `/figures/*` or `/api/*`, and `client/index.html` loaded the counter's
+script into every build besides. For the reader this section is written for — somebody
+deploying into a network where egress is the first thing audited — that quietly
+contradicted [what will not run](#what-will-not-run) below.
+
+Turning it on is deliberately two separate acts in a container, because the page's tag
+is baked in at build time and the server's forwarding is read at start time:
+
+```bash
+docker build --build-arg GOATCOUNTER_ENABLE=1 -t plimsoll .   # the page's script tag
+docker run -p 3001:3001 -e GOATCOUNTER_ENABLE=1 plimsoll      # the markdown and API surfaces
+```
+
+A dist built without the flag cannot be talked into fetching anything, which is
+checkable without trusting this page: `grep -ro 'src="http[^"]*"' dist/` returns nothing — the check is for any remote script, not only this one. On
+Render one service variable covers both halves, and `render.yaml` sets it for the
+project's own public host and nowhere else.
 
 ---
 

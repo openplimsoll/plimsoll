@@ -131,6 +131,24 @@ services:
       # force; see `trust proxy:` in the deploy log.
       - key: TRUST_PROXY
         value: "1"
+      # THE ONE DEPLOYMENT THAT OPTS IN, SAID OUT LOUD.
+      #
+      # Analytics is off by default everywhere else — in the server, in the image,
+      # and in the built page — because `docker run plimsoll` used to contact a third
+      # party on the strength of NODE_ENV alone, which is not consent from whoever
+      # ran it. This service is the project's own public host, the counter is the
+      # maintainer's, and the dashboard behind it is the evidence /stats publishes,
+      # so here the answer is yes and it is written down.
+      #
+      # Render exposes service variables to the build as well as the run, which is
+      # what makes one key enough: the build stamps the page's script tag in
+      # (scripts/goatcounter-tag.mjs) and the server forwards the markdown and API
+      # surfaces that tag cannot see (server/analytics.js).
+      #
+      # Delete this line and the hosted site stops counting. That is the correct
+      # cost of a default that errs towards sending nothing.
+      - key: GOATCOUNTER_ENABLE
+        value: "1"
       # Deliberately absent: REDIRECT_TO. If it were ever set here the site would
       # forward to itself. server/index.js refuses to redirect to its own hostname,
       # but not setting it is the real guard.

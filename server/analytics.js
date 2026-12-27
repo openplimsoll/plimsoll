@@ -193,8 +193,36 @@ export function startAnalyticsLog(intervalMs = 15 * 60 * 1000) {
 //
 // Fire-and-forget: never awaited, never blocks a response, and a failure is silent
 // because analytics must not be able to take down the thing it is measuring.
+//
+// OPT-IN, NOT OPT-OUT, AND THE DIRECTION IS THE POINT.
+//
+// This gate used to read `GOATCOUNTER_DISABLE !== '1' && NODE_ENV === 'production'`,
+// which made the condition for phoning home "somebody deployed this" — and the
+// Dockerfile sets NODE_ENV=production and nothing else. So `docker run plimsoll`,
+// the command in that file's own header, opened an outbound connection to a third
+// party that the operator never asked for and was not told about.
+//
+// That is a bigger loss here than the same default would be elsewhere. The one
+// property this project has that a hosted calculator cannot have is that it runs
+// with nothing outbound at all: the suite passes with DNS blocked, every feed
+// degrades to a dated committed constant, and docs/deployment.md sells exactly that
+// to the air-gapped reader. An image that contacts gc.zgo.at on first request
+// withdraws the claim for precisely the operator who will check it before anything
+// else — and they will find it by watching egress, not by reading this file.
+//
+// Opt-out was the wrong shape for a second reason: it only works if you know the
+// variable exists. GOATCOUNTER_DISABLE was documented nowhere — not in
+// .env.example, not in docs/deployment.md, not in the Dockerfile — so the escape
+// hatch was reachable only by reading this line.
+//
+// GOATCOUNTER_DISABLE is gone rather than kept as a second lever. Anyone who had set
+// it wanted no forwarding, and under an opt-in default they still get none; there is
+// no configuration whose meaning this reversal changes in the dangerous direction.
+//
+// NODE_ENV stays in the condition. It is not the permission — GOATCOUNTER_ENABLE is —
+// but it keeps a developer's own `npm run dev` out of the dashboard.
 const GC = process.env.GOATCOUNTER_URL || 'https://brettleehari.goatcounter.com/count'
-const GC_ENABLED = process.env.GOATCOUNTER_DISABLE !== '1' && process.env.NODE_ENV === 'production'
+const GC_ENABLED = process.env.GOATCOUNTER_ENABLE === '1' && process.env.NODE_ENV === 'production'
 
 const GC_TITLE = {
   paper: 'Paper (markdown)', canvas: 'Canvas', skill: 'SKILL.md (agent contract)',

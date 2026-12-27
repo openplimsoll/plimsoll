@@ -232,8 +232,11 @@ describe('the /api ceiling keys on an address the caller cannot choose', () => {
 
 describe('analytics does not forward what the caller wrote', () => {
   // A local listener standing in for GoatCounter, which is how the audit reproduced
-  // this. GOATCOUNTER_URL points the server at it and NODE_ENV=production is what
-  // turns forwarding on at all.
+  // this. GOATCOUNTER_URL points the server at it; NODE_ENV=production and
+  // GOATCOUNTER_ENABLE=1 together are what turn forwarding on at all. The second one
+  // used to be unnecessary, because forwarding was opt-out — which is the defect
+  // test/no-egress-by-default.test.js now holds the line on. These tests are about
+  // what a forward contains once somebody has asked for one, so they ask.
   async function withCounter(env, body) {
     const seen = []
     const counter = createServer((req, res) => { seen.push(req.url); res.writeHead(204); res.end() })
@@ -241,7 +244,7 @@ describe('analytics does not forward what the caller wrote', () => {
     const url = `http://127.0.0.1:${counter.address().port}/count`
     let srv
     try {
-      srv = await startServer({ NODE_ENV: 'production', GOATCOUNTER_URL: url, ...env })
+      srv = await startServer({ NODE_ENV: 'production', GOATCOUNTER_ENABLE: '1', GOATCOUNTER_URL: url, ...env })
       await body(srv, seen)
     } finally {
       stopServer(srv)

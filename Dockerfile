@@ -36,7 +36,21 @@ COPY package.json package-lock.json ./
 RUN npm ci
 
 COPY . .
-RUN npm run build
+
+# NOTHING IN THE BUILT PAGE CONTACTS A THIRD PARTY UNLESS THIS IS SET.
+#
+# The page's analytics tag is a build-time decision (scripts/goatcounter-tag.mjs), so
+# it is settable here and nowhere else — a `docker run -e GOATCOUNTER_ENABLE=1` turns
+# on the server's forwarding of /paper.md and /api/*, but cannot put a script tag into
+# a dist that was already built without one. Opting the page in means rebuilding:
+#
+#   docker build --build-arg GOATCOUNTER_ENABLE=1 -t plimsoll .
+#
+# Passed on the build command rather than as an ENV so it reaches `npm run build` and
+# nothing else — `npm test` below must not see it, or the suite would be testing a
+# configuration no default produces.
+ARG GOATCOUNTER_ENABLE=0
+RUN GOATCOUNTER_ENABLE="$GOATCOUNTER_ENABLE" npm run build
 
 # The suite is part of the build: an image that serves a broken route table is
 # worse than a build that fails. It needs dist, which is why it runs after.
@@ -71,6 +85,23 @@ ENV PORT=3001
 # requires the ceiling to engage, so this value is checked against the real image
 # rather than asserted here.
 ENV TRUST_PROXY=0
+
+# SEND NOTHING OUTBOUND THAT NOBODY ASKED FOR.
+#
+# server/analytics.js forwards the surfaces a script tag cannot see — /paper.md,
+# /SKILL.md, /figures/*, /api/* — to GoatCounter, and only when this is '1'. It is
+# already the server's default, and it is pinned here for the same reason TRUST_PROXY
+# is pinned above: the image should state its own position rather than inherit one,
+# so that a later change to the server's default cannot quietly turn egress on in a
+# container somebody is running inside a sealed network.
+#
+# Turning it on is `docker run -e GOATCOUNTER_ENABLE=1 …`, which covers the
+# server-side half only; the page's own tag is the ARG in the build stage above.
+#
+# This file's header promises the container works with no network at all. Until this
+# line, NODE_ENV=production was by itself enough to make that false on the first
+# request: analytics was opt-OUT, via a variable documented nowhere.
+ENV GOATCOUNTER_ENABLE=0
 
 # Production dependencies only — the build stage keeps vite and the test runner.
 COPY package.json package-lock.json ./

@@ -44,14 +44,18 @@
     <meta name="twitter:description" content="The same weights are served between 12 and 619 tokens/sec across 22 providers — a 52× spread. The deployment is the product, not the checkpoint." />
     <meta name="twitter:image" content="https://plimsoll.onrender.com/og.png" />
 
-    <!-- GoatCounter. No cookies and no personal data, so no consent banner is owed.
-         Absolute https URL rather than protocol-relative: Vite resolves a leading //
-         as a local path and silently drops the tag from the build.
-         This only sees pages that run JavaScript — /paper.md, /canvas.md, /SKILL.md,
-         /figures/* and /api/* are forwarded server-side in server/analytics.js so they
-         land in the same dashboard. -->
-    <script data-goatcounter="https://brettleehari.goatcounter.com/count"
-            async src="https://gc.zgo.at/count.js"></script>
+    <!-- The analytics tag goes here, and only when the build was told to put it
+         there. It used to sit inline, which meant every dist/ ever built fetched a
+         third-party counter on first paint with no way to stop it — including the
+         image this project tells air-gapped readers runs with no network at all.
+         scripts/goatcounter-tag.mjs fills this marker when GOATCOUNTER_ENABLE=1 is
+         set at build time, and leaves it empty otherwise. The counter's hostname is
+         deliberately not named here, and neither is the audit command: an HTML
+         comment is copied into dist/ verbatim, so either one would match the grep
+         docs/deployment.md asks an operator to run and report egress that is not
+         there. A comment that breaks the check it describes is worse than no
+         comment. -->
+    <!--goatcounter-->
   </head>
   <body>
     <div id="root"></div>
