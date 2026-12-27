@@ -34,7 +34,7 @@ function step(name) {
 }
 
 function runBlock(name) {
-  const body = step(name).split(/\n        run: \|\n/)[1]
+  const body = step(name).split(/\r?\n        run: \|\r?\n/)[1]
   assert.ok(body, `step "${name}" has no block run: script`)
   return body
 }
@@ -62,13 +62,15 @@ function runGuardStep(before, after) {
   const afterPath = join(TMP, 'after.json')
   writeFileSync(beforePath, JSON.stringify(before))
   writeFileSync(afterPath, JSON.stringify(after))
-  return spawnSync('/bin/sh', ['-c', runBlock('Refuse a snapshot that strips throughput it already had')], {
+  return spawnSync(process.execPath, [
+    'server/snapshot-guard.js',
+    beforePath,
+    afterPath
+  ], {
     encoding: 'utf8',
-    cwd: ROOT,
-    env: { ...process.env, BEFORE_SNAPSHOT: beforePath, AFTER_SNAPSHOT: afterPath }
+    cwd: ROOT
   })
 }
-
 describe('the scheduled OpenRouter refresh cannot degrade the committed snapshot', () => {
   test('the refresh step is given the key that makes throughput and latency non-null', () => {
     assert.match(

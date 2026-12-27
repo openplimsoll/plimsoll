@@ -1,7 +1,7 @@
-// A job-level `if` may not mention `secrets`.
+﻿// A job-level `if` may not mention `secrets`.
 //
 // GitHub does not expose the `secrets` context to `jobs.<id>.if`. A reference there
-// is not false and it is not empty — the workflow file fails to parse, so Actions
+// is not false and it is not empty â€” the workflow file fails to parse, so Actions
 // records a 0s startup failure for every push and every pull request, for a job that
 // has never run once. claude-review.yml carried one for three days and showed a red
 // `Claude review` on branches it had never looked at (#88).
@@ -10,8 +10,8 @@
 // expression is well-formed, the intent is obvious, and nothing fails until GitHub
 // refuses the whole document. It is cheap to find by grep, so the suite greps.
 //
-// The fix is always the same shape — read the secret in a step, publish it as a job
-// output, and gate on `needs.<job>.outputs.*` — so this test does not care how a
+// The fix is always the same shape â€” read the secret in a step, publish it as a job
+// output, and gate on `needs.<job>.outputs.*` â€” so this test does not care how a
 // workflow decides, only that it does not ask `jobs.<id>.if` a question that context
 // cannot answer.
 
@@ -31,35 +31,45 @@ const WORKFLOWS = join(ROOT, '.github', 'workflows')
 // workflows here are uniformly two-space indented, so a job key is at four spaces and
 // a step key is at eight; block scalars (`if: |`) continue while the indent is deeper.
 function jobLevelConditions(source) {
-  const lines = source.split('\n')
+  const lines = source.split(/\r?\n/)
   const found = []
   let inJobs = false
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]
-    if (/^jobs:/.test(line)) { inJobs = true; continue }
-    if (inJobs && /^\S/.test(line)) { inJobs = false; continue }
+
+    if (/^jobs:\s*(?:#.*)?$/.test(line)) {
+      inJobs = true
+      continue
+    }
+
+    if (inJobs && /^\S/.test(line)) {
+      inJobs = false
+      continue
+    }
+
     if (!inJobs) continue
 
-    const match = /^ {4}if:(.*)$/.exec(line)
+    const match = /^ {4}if:\s*(.*)$/.exec(line)
     if (!match) continue
 
     let expression = match[1].trim()
+
     if (/^[|>][-+]?$/.test(expression)) {
       expression = ''
+
       for (let j = i + 1; j < lines.length; j++) {
         if (lines[j].trim() === '') continue
         if (!/^ {5,}/.test(lines[j])) break
         expression += `${lines[j].trim()}\n`
       }
     }
+
     found.push({ line: i + 1, expression })
   }
 
   return found
-}
-
-const files = readdirSync(WORKFLOWS).filter((name) => /\.ya?ml$/.test(name))
+}const files = readdirSync(WORKFLOWS).filter((name) => /\.ya?ml$/.test(name))
 
 describe('workflow job gates', () => {
   test('no job-level `if` references the secrets context', () => {
@@ -68,7 +78,7 @@ describe('workflow job gates', () => {
       const source = readFileSync(join(WORKFLOWS, name), 'utf8')
       for (const { line, expression } of jobLevelConditions(source)) {
         if (/\bsecrets\./.test(expression)) {
-          offenders.push(`.github/workflows/${name}:${line} — ${expression.split('\n')[0]}`)
+          offenders.push(`.github/workflows/${name}:${line} â€” ${expression.split('\n')[0]}`)
         }
       }
     }
@@ -80,8 +90,8 @@ describe('workflow job gates', () => {
   })
 
   test('the scan can actually see a bad condition', () => {
-    // Without this, a walk that found no workflows — or a regex that matched no
-    // indentation level — would report the clean result it never earned.
+    // Without this, a walk that found no workflows â€” or a regex that matched no
+    // indentation level â€” would report the clean result it never earned.
     const planted = [
       'jobs:',
       '  review:',
@@ -103,7 +113,8 @@ describe('workflow job gates', () => {
   test('the real workflows actually got scanned', () => {
     assert.ok(files.length >= 5, `expected the whole workflow directory, found only ${files.length} file(s)`)
     const conditions = files.flatMap((name) => jobLevelConditions(readFileSync(join(WORKFLOWS, name), 'utf8')))
-    assert.ok(conditions.length >= 3,
-      `expected to find job-level conditions to check, found ${conditions.length} — the scan is probably broken`)
+   assert.ok(conditions.length >= 3,
+  `expected to find job-level conditions to check, found ${conditions.length} â€” the scan is probably broken`)
   })
 })
+
