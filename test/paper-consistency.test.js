@@ -56,6 +56,32 @@ const RETRACTED = [
          'autoscaling churn, which a large fleet handles better than a small one.',
     say: 'One reuse figure is applied to both sides and is probably generous to the self-hoster.'
   },
+  // Two entries for one retraction, and neither of them is the obvious word.
+  // "self-cancelling" is the word the paper, the wiki and claude.md all use to RECORD
+  // the withdrawal, so banning it would go red on five lines whose entire job is to
+  // say the claim is gone. "partially cancel" is worse than useless: hwcalc.js and
+  // residual.test.js use that wording for a live and unrelated claim — two opposite
+  // modelling errors that partly offset — so banning it would send the next
+  // contributor to edit a true sentence. What is left is the two phrasings the engine
+  // actually carried, the assertion and the conclusion drawn from it, listed
+  // separately because a rewrite can drop one and keep the other. An inserted word
+  // still escapes both; that limit is the scanner's, and its header states it.
+  {
+    phrase: 'cancels partially',
+    why: '§10 and Appendix B-3b withdrew this outright. Concurrency is strictly proportional ' +
+         'to 1/P — residency divides by the per-stream decode rate and nothing else does — ' +
+         'so halving the assumed rate moves cost by roughly 22% and replica VRAM by a third.',
+    say: 'Give the sensitivity rather than characterising it: ~22% on cost, ~33% on replica VRAM.'
+  },
+  {
+    phrase: 'not hypersensitive',
+    why: 'The same retraction, and the half that does the damage. A reader told the answer is ' +
+         'insensitive to the 30 tokens/second assumption has been handed a reason not to argue ' +
+         'with the one number in the memory model that is both load-bearing and assumed. It ' +
+         'survived in client/src/hwcalc.js, beside the constant it was excusing — the first ' +
+         'time a retracted claim reached the engine rather than the prose.',
+    say: 'Say it is load-bearing rather than robust, and name what moves when it moves.'
+  },
   {
     phrase: 'zenodo.XXXXXXX',
     why: 'The placeholder DOI. The paper is archived; the DOI to cite is the concept DOI, ' +

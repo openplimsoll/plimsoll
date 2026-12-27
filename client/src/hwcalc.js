@@ -272,9 +272,13 @@ export const PREFILL_SPEEDUP = { value: 10, basis: 'assumption' }
 //   concurrency       = peak requests/min x residency
 //
 // PER_STREAM_DECODE is an assumption: the tokens/sec a single user perceives.
-// ~30/s is a common interactive target. It cancels partially — a faster stream
-// frees the slot sooner — so the result is not hypersensitive to it, but it is
-// stated rather than buried.
+// ~30/s is a common interactive target, and it is load-bearing rather than robust.
+// Residency divides by it and nothing else in the chain does, so concurrency is
+// strictly proportional to 1/P: halve the assumed rate and the slots in flight
+// double, cost moves by roughly 22% and replica VRAM by about a third. An earlier
+// reading of this constant claimed the error largely took care of itself; §10 and
+// Appendix B-3b of the paper withdrew that, and the arithmetic above is why. If one
+// assumption in the memory model deserves an argument before the rest, it is this one.
 export const PER_STREAM_DECODE = { tokPerSec: 30, basis: 'assumption' }
 
 export function deriveConcurrency({ peakTokPerMin, avgTokensIn, avgTokensOut }) {
