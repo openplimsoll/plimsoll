@@ -494,9 +494,9 @@ app.get('/badge/:model.svg', async (req, res, next) => {
     <rect width="520" height="64" rx="8" fill="#202938"/>
     <text x="16" y="25" fill="#ffffff"
           font-family="Arial,sans-serif" font-size="14"
-          font-weight="bold">Plimsoll Â· ${modelId}</text>
+          font-weight="bold">Plimsoll · ${modelId}</text>
     <text x="16" y="47" fill="#cbd5e1"
-          font-family="Arial,sans-serif" font-size="12">${price} / 1M tokens Â· 75/25 input/output Â· as of ${date}</text>
+          font-family="Arial,sans-serif" font-size="12">${price} / 1M tokens · 75/25 input/output · as of ${date}</text>
   </a>
 </svg>`
 

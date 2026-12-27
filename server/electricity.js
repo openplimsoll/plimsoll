@@ -39,7 +39,8 @@ export function normalizeObservation(row) {
     unit: 'USD/kWh',
     value,
     period: row.period,
-    asOf: new Date().toISOString(),
+    asOf: `${row.period}-01T00:00:00.000Z`,
+    fetchedAt: new Date().toISOString(),
     caveat: 'US industrial retail electricity price only. Not a global or Chennai electricity benchmark.'
   }
 }
