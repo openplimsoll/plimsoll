@@ -60,7 +60,7 @@ function step(name) {
 // here: the commit message is a multi-line double-quoted string, so the indentation
 // would otherwise end up inside the commit body this test reads back.
 function runBlock(name) {
-  const body = step(name).split(/\n        run: \|\n/)[1]
+  const body = step(name).split(/\r?\n        run: \|\r?\n/)[1]
   assert.ok(body, `step "${name}" has no block run: script`)
   const lines = body.replace(/\n+$/, '').split('\n')
   const indent = Math.min(...lines.filter((l) => l.trim()).map((l) => l.match(/^ */)[0].length))
@@ -139,7 +139,10 @@ function runCommitStep(write) {
 
   write(join(repo, 'data', 'observations'))
 
-  const result = execFileSync('/bin/sh', ['-c', runBlock('Commit if changed')], {
+  const shell = process.platform === 'win32'
+    ? 'C:/Program Files/Git/bin/bash.exe'
+    : '/bin/sh'
+  const result = execFileSync(shell, ['-c', runBlock('Commit if changed')], {
     cwd: repo, encoding: 'utf8', env: gitEnv(home), stdio: ['ignore', 'pipe', 'pipe']
   })
 
