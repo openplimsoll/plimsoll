@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import Decide from './Decide.jsx'
 import BudgetView from './BudgetView.jsx'
+import Fit from './Fit.jsx'
 import Chain from './Chain.jsx'
 import Paper from './Paper.jsx'
 import Subscribe from './Subscribe.jsx'
@@ -21,11 +22,28 @@ export function ownEstimateLayers(layers) {
 // Three destinations, mapping onto the three readers: the decider wants the
 // answer, the practitioner wants the mechanism, the sceptic wants the method.
 // Everything else became depth inside Estimate rather than a peer tab.
-const CALCULATORS = [['decide', 'Estimate'], ['budget', 'Budget']]
+const CALCULATORS = [['decide', 'Estimate'], ['budget', 'Budget'], ['fit', 'What fits']]
 const REFERENCE = [
   ['chain', 'The chain'],
   ['paper', 'Paper']
 ]
+
+// WHICH VIEW IS IN THE URL, AND WHY IT IS IN THE HASH.
+//
+// A fit answer is only worth building if it can be sent to somebody, and the state
+// it needs has to survive the trip. The query string is already spoken for: Decide
+// and BudgetView both rewrite it on mount from their own defaults, so a view name
+// parked there would be erased by whichever calculator mounted next. Both of them
+// preserve `window.location.hash` when they rewrite, so the hash is the one part of
+// the URL a view can hold without another view clearing it.
+//
+// Unknown or absent hash lands on the estimate, which is where an unparameterised
+// visit has always landed.
+const VIEW_IDS = new Set([...CALCULATORS, ...REFERENCE].map(([id]) => id))
+export function viewFromHash(hash) {
+  const id = String(hash || '').replace(/^#\/?/, '')
+  return VIEW_IDS.has(id) ? id : 'decide'
+}
 
 const TITLES = {
   // The Estimate view renders its own thesis header, so the generic title/sub is
@@ -34,10 +52,31 @@ const TITLES = {
   paper:     [null, null],
   budget:    ['What can this budget buy?', 'Owning hardware needs its money on day one. A monthly figure that divides a purchase by thirty-six months hides that, so this asks what you actually have.'],
   chain:     ['The serving chain', 'Ten blocks stand between a downloadable checkpoint and a token you can bill for. Exactly one of them is open.'],
+  fit:       ['What fits on this box?', 'The question asked the other way round. The hardware is fixed and the catalogue is the unknown, so memory is the constraint rather than the answer — and the answer stops at what memory can actually settle.'],
 }
 
 export default function App() {
-  const [view, setView] = useState('decide')
+  const [view, setRawView] = useState(
+    () => (typeof window !== 'undefined' ? viewFromHash(window.location.hash) : 'decide')
+  )
+  // The nav pushes a history entry and the URL is what the view is read from, so
+  // Back works and a pasted link opens where it was sent. `popstate` covers Back
+  // and Forward; `hashchange` covers a hash typed or edited in the address bar,
+  // which fires no popstate.
+  const setView = (id) => {
+    const next = window.location.pathname + window.location.search + (id === 'decide' ? '' : `#${id}`)
+    window.history.pushState(null, '', next)
+    setRawView(viewFromHash(window.location.hash))
+  }
+  useEffect(() => {
+    const sync = () => setRawView(viewFromHash(window.location.hash))
+    window.addEventListener('popstate', sync)
+    window.addEventListener('hashchange', sync)
+    return () => {
+      window.removeEventListener('popstate', sync)
+      window.removeEventListener('hashchange', sync)
+    }
+  }, [])
 
   // This is a single-page app: switching tabs never changes the URL, so GoatCounter's
   // automatic page-load counting sees exactly one hit no matter how much someone
@@ -50,7 +89,7 @@ export default function App() {
   // is simply absent and this call does nothing. See scripts/goatcounter-tag.mjs.
   React.useEffect(() => {
     const path = view === 'decide' ? '/' : `/${view}`
-    const title = { decide: 'Estimate', budget: 'Budget', chain: 'The chain', paper: 'Paper' }[view] || view
+    const title = { decide: 'Estimate', budget: 'Budget', fit: 'What fits', chain: 'The chain', paper: 'Paper' }[view] || view
     window.goatcounter?.count?.({ path, title, event: false })
   }, [view])
   const [feed, setFeed] = useState(null)
@@ -119,6 +158,10 @@ export default function App() {
 
       {view === 'decide' && <Decide onNavigate={setView} feed={feed} gpuFeed={gpuFeed} history={history} orInfo={orInfo} />}
       {view === 'budget' && <BudgetView feed={feed} gpuFeed={gpuFeed} orInfo={orInfo} />}
+      {/* No feed is passed, and that is the point rather than an omission: this
+          view answers a memory question, and every price and throughput feed the
+          others take is something it has decided it cannot honestly spend. */}
+      {view === 'fit' && <Fit />}
       {view === 'chain' && <Chain feed={feed} servingPrecision={orInfo?.servingPrecision} />}
       {view === 'paper' && <Paper />}
 

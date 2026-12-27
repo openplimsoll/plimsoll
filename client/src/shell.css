@@ -1158,3 +1158,25 @@ main.app-main > footer,
 }
 
 @media print { .research-bar { display: none; } }
+
+/* What fits on this box (#31). Reuses the cliff table and gauge rather than
+   restating them: both views answer "where is the boundary", one from a workload
+   and one from hardware, and two stylesheets for one idea drift apart. */
+.fit-select { width: auto; padding-right: 6px; }
+.fit-table td { vertical-align: top; }
+.fit-dim { color: var(--muted2); font-size: 11.5px; }
+.fit-flag {
+  margin-left: 6px; font-size: 10px; text-transform: uppercase; letter-spacing: .06em;
+  color: var(--muted2); border: 1px solid var(--line); border-radius: 3px; padding: 1px 4px;
+  white-space: nowrap;
+}
+.fit-missing { margin: 0 0 22px; }
+.fit-missing summary { font-size: 13px; color: var(--muted); cursor: pointer; padding: 8px 0; }
+.fit-missing summary:hover { color: var(--text); }
+.fit-withheld { margin-top: 24px; }
+.fit-withheld ul { margin: 10px 0 14px; padding-left: 18px; }
+.fit-withheld li { font-size: 13.5px; line-height: 1.6; color: var(--muted); margin-bottom: 8px; }
+.fit-withheld li b, .fit-withheld p b { color: var(--text); }
+.fit-withheld p { font-size: 13.5px; line-height: 1.62; color: var(--muted); margin: 0; }
+.fit-share { margin-top: 18px; }
+.fit-share code { font-size: 12px; word-break: break-all; }

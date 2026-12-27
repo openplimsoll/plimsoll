@@ -1,4 +1,4 @@
-import { MODELS, PRECISIONS } from './hwdata.js'
+import { GPUS, MODELS, PRECISIONS } from './hwdata.js'
 import { TRAFFIC_SHAPES, WORKLOAD_SHAPES } from './hwcalc.js'
 
 // The landing workload IS a workload shape, read out of the shape table rather
@@ -137,4 +137,97 @@ export function encodeEstimateSearch(state) {
 
   const qs = params.toString()
   return qs ? `?${qs}` : ''
+}
+
+// ── The fit page ─────────────────────────────────────────────────────────────
+//
+// Separate parameter names from the estimate's, and deliberately so. Both views
+// write the same query string on the same path, so a shared name would mean one
+// surface silently reinterpreting the other's value: `prec` on the estimate pins
+// the serving precision for a cost model, and on the fit page it pins the
+// precision a replica is weighed at. Same word, two meanings, and a link copied
+// between them would carry a number that reads fine and means something else.
+//
+// The view itself travels in the hash rather than the query, because Decide and
+// BudgetView both rewrite the query on mount and both preserve the hash.
+
+const GPU_IDS = new Set(GPUS.map((g) => g.id))
+
+// The default box is the question the roadmap actually quotes — "I have two 3090s,
+// what can I run?" — so the landing state is the one someone arrives asking.
+//
+// The serving point departs from hwcalc's DEFAULT_SERVING (1024 tokens, 256
+// concurrent) ON PURPOSE, and the departure needs saying. That default exists to
+// make sizing and the throughput fit describe the same machine, because the
+// benchmark behind the throughput anchors ran at batch 256. This page publishes no
+// throughput figure, so that coupling buys nothing here — and 256 concurrent
+// requests is not the workload of somebody asking what runs on the two cards under
+// their desk. It would answer "nothing", which is true of a workload nobody on this
+// page has. 4,096 tokens at 8 concurrent users is a small-team serving point; both
+// are inputs, and moving them is the whole point of the page.
+export const FIT_DEFAULTS = {
+  gpuId: 'rtx3090',
+  cards: 2,
+  // Raw memory, for hardware the catalogue does not carry. Null means "use the
+  // card and count above"; a number overrides both.
+  vramGB: null,
+  ctxTokens: 4096,
+  concurrency: 8,
+  // Null means "report the most faithful precision that fits", which is the
+  // question most people are asking. A pinned value answers a narrower one.
+  precision: null
+}
+
+export function decodeFitSearch(search) {
+  const params = new URLSearchParams(search || '')
+  const d = FIT_DEFAULTS
+
+  const rawGpu = params.get('box')
+  const gpuId = rawGpu && GPU_IDS.has(rawGpu) ? rawGpu : d.gpuId
+
+  const rawPrec = params.get('fprec')
+  const precision = rawPrec && PRECISION_IDS.has(rawPrec) ? rawPrec : d.precision
+
+  // A raw figure only counts when it is a usable amount of memory. Zero and
+  // nonsense fall back to the card, rather than producing a box that fits nothing
+  // and looks like an answer.
+  const rawVram = params.get('vram')
+  const vram = rawVram == null || rawVram === '' ? null : Number(rawVram)
+  const vramGB = Number.isFinite(vram) && vram > 0 ? Math.min(100000, vram) : d.vramGB
+
+  return {
+    gpuId,
+    cards: Math.round(parseNum(params.get('cards'), d.cards, { min: 1, max: 1024 })),
+    vramGB,
+    ctxTokens: Math.round(parseNum(params.get('fctx'), d.ctxTokens, { min: 1, max: 10_000_000 })),
+    concurrency: Math.round(parseNum(params.get('fconc'), d.concurrency, { min: 1, max: 100_000 })),
+    precision
+  }
+}
+
+// Same rule as encodeEstimateSearch: a field is in the URL when it differs from
+// the default, compared against the default and never against zero or truthiness.
+export function encodeFitSearch(state) {
+  const d = FIT_DEFAULTS
+  const params = new URLSearchParams()
+
+  if (state.gpuId !== d.gpuId) params.set('box', state.gpuId)
+  if (state.cards !== d.cards) params.set('cards', String(Math.round(state.cards)))
+  if (state.vramGB !== d.vramGB) params.set('vram', String(state.vramGB))
+  if (state.ctxTokens !== d.ctxTokens) params.set('fctx', String(Math.round(state.ctxTokens)))
+  if (state.concurrency !== d.concurrency) params.set('fconc', String(Math.round(state.concurrency)))
+  if (state.precision && state.precision !== d.precision) params.set('fprec', state.precision)
+
+  const qs = params.toString()
+  return qs ? `?${qs}` : ''
+}
+
+// What the fit module should be handed for this state. One place, so the page and
+// any future endpoint cannot disagree about which of `vramGB` and the card pair
+// wins — the estimate API and the estimate page disagreed about their inputs for
+// months (test/api-page-parity.test.js) and this is the same shape of mistake.
+export function fitBoxFor(state) {
+  return state.vramGB != null && state.vramGB > 0
+    ? { vramGB: state.vramGB }
+    : { gpuId: state.gpuId, count: state.cards }
 }

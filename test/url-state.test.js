@@ -4,8 +4,12 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
 
-import { ESTIMATE_DEFAULTS, decodeEstimateSearch, encodeEstimateSearch } from '../client/src/urlState.js'
-import { MODELS, PRECISIONS, pricedGpus, pricedModels, servingPrecisionFor } from '../client/src/hwdata.js'
+import {
+  ESTIMATE_DEFAULTS, decodeEstimateSearch, encodeEstimateSearch,
+  FIT_DEFAULTS, decodeFitSearch, encodeFitSearch, fitBoxFor
+} from '../client/src/urlState.js'
+import { whatFitsOn } from '../client/src/fit.js'
+import { GPUS, MODELS, PRECISIONS, pricedGpus, pricedModels, servingPrecisionFor } from '../client/src/hwdata.js'
 import { TRAFFIC_SHAPES, WORKLOAD_SHAPES } from '../client/src/hwcalc.js'
 import { calculateEstimate } from '../client/src/estimate.js'
 
@@ -276,5 +280,100 @@ describe('a shared link reconstructs the sharer’s state, field by field', () =
     assert.deepEqual(moved.slice(0, 12), [],
       `\n${moved.length} figure(s) changed on the recipient's page:\n  ${moved.slice(0, 12).join('\n  ')}\n`)
     assert.ok(priced >= 100, `expected a real sample, priced only ${priced} cases`)
+  })
+})
+
+// ── The fit page's share link ────────────────────────────────────────────────
+//
+// Same contract as the estimate's, for the same reason: a shared answer that
+// reconstructs a different one is worse than a broken link, because it renders.
+// The sweep here is over the whole box space rather than a sample, since a fit
+// state is five fields and the catalogue of cards is seven.
+
+describe('shareable fit URL state', () => {
+  const FIT_VALUES = [
+    { ctxTokens: 1024, concurrency: 1, precision: null, vramGB: null },
+    { ctxTokens: 4096, concurrency: 8, precision: null, vramGB: null },
+    { ctxTokens: 32768, concurrency: 64, precision: 'int4', vramGB: null },
+    { ctxTokens: 8192, concurrency: 16, precision: 'fp16', vramGB: 192 },
+    { ctxTokens: 2048, concurrency: 256, precision: 'fp8', vramGB: 48 }
+  ]
+
+  test('default state encodes to an empty query string and empty search restores defaults', () => {
+    assert.equal(encodeFitSearch(FIT_DEFAULTS), '')
+    assert.deepEqual(decodeFitSearch(''), FIT_DEFAULTS)
+  })
+
+  test('every box in the catalogue survives a round trip, with every field', () => {
+    let cases = 0
+    const lost = []
+    const seen = { gpuId: new Set(), cards: new Set(), precision: new Set(), vramGB: new Set() }
+    for (const gpu of GPUS) {
+      for (const cards of [1, 2, 3, 4, 8, 19]) {
+        for (const values of FIT_VALUES) {
+          const state = { gpuId: gpu.id, cards, ...values }
+          const restored = decodeFitSearch(encodeFitSearch(state))
+          cases++
+          for (const key of Object.keys(FIT_DEFAULTS)) {
+            seen[key]?.add(state[key])
+            if (!Object.is(restored[key], state[key])) {
+              lost.push(`${gpu.id}×${cards} ${JSON.stringify(values)} — ${key}: ${state[key]} → ${restored[key]}`)
+            }
+          }
+        }
+      }
+    }
+    assert.deepEqual(lost.slice(0, 10), [], `\n${lost.length} field(s) lost:\n  ${lost.slice(0, 10).join('\n  ')}\n`)
+    assert.equal(cases, GPUS.length * 6 * FIT_VALUES.length)
+    assert.equal(seen.gpuId.size, GPUS.length)
+    assert.equal(seen.cards.size, 6)
+  })
+
+  test('the reconstructed state answers the same question, not merely the same fields', () => {
+    // Field identity is the weaker claim. What a recipient actually sees is the
+    // fit table, so compare that.
+    for (const gpu of GPUS) {
+      for (const cards of [1, 3, 8]) {
+        for (const values of FIT_VALUES) {
+          const state = { gpuId: gpu.id, cards, ...values }
+          const restored = decodeFitSearch(encodeFitSearch(state))
+          const before = whatFitsOn(fitBoxFor(state), state)
+          const after = whatFitsOn(fitBoxFor(restored), restored)
+          assert.equal(after.fitCount, before.fitCount, `${gpu.id}×${cards}: fit count moved`)
+          assert.equal(after.box.replicaVram, before.box.replicaVram, `${gpu.id}×${cards}: addressable memory moved`)
+          assert.deepEqual(
+            after.results.filter((r) => r.fits).map((r) => `${r.modelId}@${r.precision}`),
+            before.results.filter((r) => r.fits).map((r) => `${r.modelId}@${r.precision}`),
+            `${gpu.id}×${cards} ${JSON.stringify(values)}: a different set of models fits`
+          )
+        }
+      }
+    }
+  })
+
+  test('a hand-edited query is validated, not trusted', () => {
+    // These URLs are meant to be hand-editable, so every one of them is reachable.
+    // A box of zero cards or negative memory must land on something answerable
+    // rather than on a page that renders an empty table as if it were a finding.
+    const bad = decodeFitSearch('?box=no-such-card&cards=0&fctx=-5&fconc=0&vram=-80&fprec=fp3')
+    assert.equal(bad.gpuId, FIT_DEFAULTS.gpuId)
+    assert.equal(bad.cards, 1)
+    assert.ok(bad.ctxTokens >= 1)
+    assert.ok(bad.concurrency >= 1)
+    assert.equal(bad.vramGB, null)
+    assert.equal(bad.precision, null)
+    assert.ok(whatFitsOn(fitBoxFor(bad), bad), 'a hand-mangled link must still answer')
+  })
+
+  test('the fit and estimate links do not read each other’s parameters', () => {
+    // Both views write the query string on the same path. A name shared between
+    // them would mean one silently reinterpreting the other's value.
+    const fitQs = encodeFitSearch({ ...FIT_DEFAULTS, gpuId: 'h200', cards: 4, ctxTokens: 32768, concurrency: 64, precision: 'int4' })
+    const estQs = encodeEstimateSearch({ ...ESTIMATE_DEFAULTS, modelId: 'qwen-72b', precisionOverride: 'int4', avgIn: 32768 })
+    const names = (qs) => new Set([...new URLSearchParams(qs).keys()])
+    const shared = [...names(fitQs)].filter((k) => names(estQs).has(k))
+    assert.deepEqual(shared, [], `fit and estimate share URL parameter names: ${shared.join(', ')}`)
+    // And the fit link survives being pasted with the estimate's parameters still on it.
+    assert.deepEqual(decodeFitSearch(fitQs + '&' + estQs.slice(1)), decodeFitSearch(fitQs))
   })
 })

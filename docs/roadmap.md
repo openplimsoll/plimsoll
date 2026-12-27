@@ -69,10 +69,19 @@ Makes it spread without you in the room.
 answering "can I run this, and what does it cost" for one specific checkpoint.
 This is how people arrive from search, and it costs one template.
 
-**2.2 The reverse question.** Today the tool asks which model and tells you the
-hardware. The question the community actually types is the opposite: *"I have two
-3090s — what can I run?"* Same engine, inverted. Probably the highest-traffic
-feature on this list.
+**2.2 The reverse question — the fit half has shipped.** Today the tool asks which
+model and tells you the hardware. The question the community actually types is the
+opposite: *"I have two 3090s — what can I run?"* Same engine, inverted. Probably the
+highest-traffic feature on this list.
+
+The **What fits** tab answers the memory half of it: which catalogue entries a box
+holds, at what precision, and how much room is left in context tokens and in
+concurrent users. It deliberately publishes no tokens/sec, no price and no
+self-host-versus-API verdict, because the throughput fit is anchored only over
+~2039–8000 GB/s and cannot speak to a consumer card, and the purchase-price
+constants are dated and say so themselves. What is still open is the half that needs
+those: *how fast* and *what it costs* on hardware somebody already owns. A
+low-bandwidth throughput anchor (#6) is the thing that unblocks it.
 
 **2.3 An embeddable figure.** A badge or small card someone can drop in a README or
 a blog post showing live cost for a given model. Every embed is a live backlink.

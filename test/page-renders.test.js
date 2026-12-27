@@ -172,7 +172,7 @@ describe('the built app runs in a browser', { skip }, () => {
 
   test('every tab opens', async () => {
     await browser.goto(`${BASE}/`)
-    for (const tab of ['The chain', 'Paper']) {
+    for (const tab of ['What fits', 'The chain', 'Paper']) {
       assert.ok(await browser.clickText(tab), `no "${tab}" tab found to click`)
       assert.ok(await mounted() > 2000, `the ${tab} tab rendered empty`)
       noErrors(`opening the ${tab} tab`)
@@ -182,7 +182,7 @@ describe('the built app runs in a browser', { skip }, () => {
   test('the research strip is on every page', async () => {
     // The paper is the most durable artefact here and it used to be reachable only
     // from a tab somebody had to think to click.
-    for (const tab of [null, 'Budget', 'The chain', 'Paper']) {
+    for (const tab of [null, 'Budget', 'What fits', 'The chain', 'Paper']) {
       await browser.goto(`${BASE}/`)
       if (tab) assert.ok(await browser.clickText(tab), `no "${tab}" tab`)
       assert.ok(
@@ -213,6 +213,45 @@ describe('the built app runs in a browser', { skip }, () => {
     assert.equal(lines, 3, 'own, rent and API should each have a cumulative line')
 
     noErrors('rendering the budget tab from a shared link')
+  })
+
+  test('the fit tab reconstructs a box from a shared link', async () => {
+    // The view travels in the hash and the box in the query, and nothing else in
+    // this app routes that way — so a direct hit on the link is the case to check,
+    // not a click on the tab. A share link that lands on the estimate page is a
+    // broken link that renders, which is the failure mode this repository keeps
+    // finding.
+    await browser.goto(`${BASE}/?box=h100&cards=3&fctx=8192&fconc=16#fit`, 4000)
+    assert.ok(await browser.evaluate(`!!document.querySelector('.fit')`), 'the fit view did not mount from the hash')
+
+    const values = await browser.evaluate(
+      `[...document.querySelectorAll('.cliff-inputs input, .cliff-inputs select')].map(e => e.value)`
+    )
+    assert.deepEqual(values, ['h100', '3', '0', '8192', '16', ''])
+
+    // Three cards shard two ways, and the page has to say so rather than quietly
+    // adding the third card's memory to the replica.
+    const gauge = await browser.evaluate(`document.querySelector('.cliff-gauge-foot')?.innerText || ''`)
+    assert.match(gauge, /2 of your 3 cards/)
+    assert.doesNotMatch(gauge, /NaN|Infinity|undefined/)
+
+    const rows = await browser.evaluate(`document.querySelectorAll('.fit-table tbody tr').length`)
+    assert.ok(rows > 0, 'the fit table is the deliverable and it is empty')
+
+    // The omissions are a claim this page makes, so they are checked like one.
+    // Scoped to the ANSWER — lede, gauge and tables — and not to the panel that
+    // explains the omission, which necessarily contains the words "tokens/sec".
+    // The broader version of this assertion failed on its own explanation, which
+    // is the same shape of mistake as a retracted claim surviving in the test
+    // written to catch it.
+    const answer = await browser.evaluate(
+      `[...document.querySelectorAll('.fit .cliff-lede, .fit .cliff-gauge, .fit .fit-table')].map(e => e.innerText).join('\\n')`
+    )
+    assert.doesNotMatch(answer, /\$\s?\d|tok\/s|tokens\/sec|per 1M|\/1M/,
+      'the fit answer published a price or a throughput figure')
+    assert.doesNotMatch(answer, /NaN|Infinity|undefined/)
+
+    noErrors('rendering the fit tab from a shared link')
   })
 
   test('the export buttons do not throw', async () => {
