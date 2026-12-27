@@ -43,6 +43,14 @@ const REF_BANDWIDTH = GPU_BANDWIDTH.h100
 // Decode is memory-bandwidth-bound, so bandwidth is the honest axis. A laptop is
 // not slow because it is small; it is slow because it reads weights through a much
 // narrower pipe, and it serves one stream instead of hundreds.
+//
+// These bandwidths stay OUT of GPU_BANDWIDTH, which means `throughputFor` refuses
+// 'mac' and 'cpu-desktop' rather than pricing them. That is the intended answer,
+// not an omission: at 90-546 GB/s they sit five to twenty times below the lowest
+// bandwidth the throughput fit has ever seen, so any tokens/sec we printed for them
+// would be the 0.75 exponent guessing, dressed as a serving figure — and these are
+// not deployable fleet options anyway. The bar chart below reads `bandwidth`
+// directly, which is the one claim this data can carry.
 export const REFERENCE_HARDWARE = [
   { id: 'cpu-desktop', label: 'Desktop CPU (DDR5)', bandwidth: 90, note: 'dual-channel DDR5' },
   { id: 'cpu-server', label: 'Server CPU (12-channel)', bandwidth: 400, note: 'high-end dual-socket' },
@@ -126,7 +134,29 @@ export const TP_BUYS_CAPACITY_NOT_SPEED = true
 
 // Bandwidth scaling is sub-linear: across A100/H100/H200/B200 on identical
 // workloads, a 2.39x bandwidth advantage returned 1.86x throughput.
+//
+// WHERE THIS EXPONENT WAS FITTED, AND WHERE IT IS BEING EXTRAPOLATED. Every
+// benchmark behind it sits between the A100 and the B200 — roughly 2039 to 8000
+// GB/s. Three cards already in the catalogue (L40S 864, RTX 3090 936, RTX 4090
+// 1008) are BELOW that floor by a factor of two or more, and the curve has never
+// seen low bandwidth. Nothing says a single exponent carries down there: at some
+// point the weight read stops competing with attention and scheduling and simply
+// dominates, and 0.75 would then be too generous. These figures are an
+// extrapolation, not a fit, and `bandwidthExtrapolated` on the result says so per
+// call rather than leaving the caller to work it out.
+//
+// We do NOT refuse outside the anchored range, deliberately. Refusing would
+// un-price the three consumer cards the calculator already offers — a product
+// decision, and a much larger one than this. Flagging is what the model can
+// honestly support today; the fix is a low-bandwidth anchor, not a guard.
 const BANDWIDTH_EXPONENT = 0.75
+
+// The bandwidth span the exponent was actually fitted over, derived from the
+// benchmark rows rather than typed in, so a new anchor widens it by itself.
+export const ANCHORED_BANDWIDTH = (() => {
+  const bws = BENCHMARKS.map((b) => GPU_BANDWIDTH[b.gpu]).filter((x) => typeof x === 'number')
+  return { min: Math.min(...bws), max: Math.max(...bws) }
+})()
 
 // FLEET throughput at the reference point (H100, fp16), as a function of ACTIVE
 // parameters. Fitted log-linearly to the four clean H100 fp16 anchors, which
@@ -142,12 +172,48 @@ function fleetBase(activeB) {
   return REF_TOK_PER_SEC * Math.pow(a / REF_ACTIVE_B, ACTIVE_EXPONENT)
 }
 
+// Memory bandwidth for a GPU id. TOTAL by construction: every input either gets a
+// real bandwidth or gets refused.
+//
+// This used to be `GPU_BANDWIDTH[gpuId] || REF_BANDWIDTH`, which priced ANY
+// unrecognised id at H100 bandwidth. A typo, a card nobody has added yet, a
+// Mac, a CPU, an empty string — all came back byte-identical to an H100, with
+// only `basis` flipping from 'anchored' to 'modelled', and nothing reads `basis`.
+// That is output that reads like a result on evidence that cannot support it,
+// and it was invisible: the number is perfectly plausible.
+//
+// It was latent only because every id in the GPU catalogue happens to have an
+// entry above, so it would have fired on the next card added rather than today.
+//
+// Refusing is the house pattern — server/api.js answers an unknown gpu with a 400
+// and the list of ids rather than substituting one. Throwing rather than returning
+// null is deliberate: this figure flows straight into fleet arithmetic in
+// hwcalc.js, which has no missing-figure branch, so a null would surface as NaN
+// GPUs on the page. That is the same defect wearing a different number.
+//
+// `Object.hasOwn` rather than a truthiness test, because the inherited keys are a
+// live second route to the same bug: `GPU_BANDWIDTH['toString']` is a function,
+// which is truthy, so the old lookup accepted it and multiplied by it.
+function bandwidthFor(gpuId) {
+  const key = String(gpuId)
+  const bw = Object.hasOwn(GPU_BANDWIDTH, key) ? GPU_BANDWIDTH[key] : undefined
+  if (typeof bw !== 'number' || !(bw > 0)) {
+    throw new TypeError(
+      `throughputFor: no memory bandwidth on record for gpu '${key}'. Decode is ` +
+      'bandwidth-bound, so without one there is no throughput figure to give — and an ' +
+      'H100 default here would be indistinguishable from a real answer. Add it to ' +
+      `GPU_BANDWIDTH. Known ids: ${Object.keys(GPU_BANDWIDTH).join(', ')}.`
+    )
+  }
+  return bw
+}
+
 // Aggregate decode throughput (tokens/sec) for a fleet.
 //
 // Returns the number plus how it was arrived at, so the UI can say whether a
 // figure is anchored on a real benchmark or extrapolated away from one.
 export function throughputFor({ activeB, totalB, gpuId, precision = 'fp16', numGpus = 1 }) {
-  const bw = GPU_BANDWIDTH[gpuId] || REF_BANDWIDTH
+  const bw = bandwidthFor(gpuId)
   const base = fleetBase(activeB)
   const bandwidthScale = Math.pow(bw / REF_BANDWIDTH, BANDWIDTH_EXPONENT)
   const precScale = PRECISION_SPEEDUP[precision] ?? 1.0
@@ -175,6 +241,10 @@ export function throughputFor({ activeB, totalB, gpuId, precision = 'fp16', numG
     basis: near ? 'anchored' : 'modelled',
     anchor: near || null,
     overPredictsLargeMoE: !!largeMoE,
+    // True when this card's bandwidth falls outside the span the exponent was
+    // fitted over — see BANDWIDTH_EXPONENT. Every consumer card in the catalogue
+    // trips it.
+    bandwidthExtrapolated: bw < ANCHORED_BANDWIDTH.min || bw > ANCHORED_BANDWIDTH.max,
     factors: { base, bandwidthScale, precScale }
   }
 }
