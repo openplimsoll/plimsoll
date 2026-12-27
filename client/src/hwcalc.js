@@ -2,7 +2,7 @@
 // opex, tokens/min capacity, self-host $/1M, and break-even vs that model's API
 // price. Everything here is a pure function of hwdata.js inputs + the settings.
 
-import { GPUS, PRECISIONS, kvArchFor, CAPEX_AS_OF } from './hwdata.js'
+import { GPUS, precisionProfile, kvArchFor, CAPEX_AS_OF } from './hwdata.js'
 import { throughputFor } from './throughput.js'
 
 const HOURS_MO = 720
@@ -103,7 +103,11 @@ const clamp01 = (n) => (Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : 0)
 
 export function vramBreakdown(model, precision, serving = {}) {
   const { ctxTokens, concurrency, gpuVram } = { ...DEFAULT_SERVING, ...serving }
-  const prec = PRECISIONS.find((p) => p.id === precision) || PRECISIONS[0]
+  // precisionProfile is the same lookup this line used to inline, widened to see
+  // WEIGHT_FORMATS — bytes-per-weight read off real files for the quantisation formats
+  // people actually download, which run 12% to 42% heavier than `int4`'s nominal 0.5.
+  // Unknown ids still fall back to PRECISIONS[0], so nothing that worked changes.
+  const prec = precisionProfile(precision)
   const weights = model.params * prec.bytesPerParam            // GB (params in B)
   const kv = (kvBytesPerToken(model, precision, serving) * ctxTokens * concurrency) / 1e9
   const workspace = weights * VRAM_ASSUMPTIONS.workspaceFrac
