@@ -8,6 +8,7 @@ import { getPrices, loadSnapshot } from './prices.js'
 import { pricedModels } from '../client/src/hwdata.js'
 import { historyPayload } from './history.js'
 import { getGpuPrices } from './gpuprices.js'
+import { getElectricityPrice } from './electricity.js'
 import { getSnapshot } from './openrouter.js'
 import { computeDecision, computeCompare, computeBudget, computeAffordable, catalog, frontier, sources, openrouter, gpus, providers, precisions, API_INDEX } from './api.js'
 import { analytics, snapshot, startAnalyticsLog } from './analytics.js'
@@ -292,6 +293,14 @@ app.get('/api/gpus', async (_req, res) => {
     res.json(await gpus())
   } catch (err) { res.status(500).json({ error: err.message }) }
 })
+app.get('/api/electricity', async (_req, res) => {
+  try {
+    res.set('Cache-Control', 'public, max-age=300')
+    res.json(await getElectricityPrice())
+  } catch (err) {
+    res.status(500).json({ error: err.message })
+  }
+})
 app.get('/api/precisions', (_req, res) => res.json(precisions()))
 
 app.get('/api/prices', async (_req, res) => {
@@ -485,9 +494,9 @@ app.get('/badge/:model.svg', async (req, res, next) => {
     <rect width="520" height="64" rx="8" fill="#202938"/>
     <text x="16" y="25" fill="#ffffff"
           font-family="Arial,sans-serif" font-size="14"
-          font-weight="bold">Plimsoll · ${modelId}</text>
+          font-weight="bold">Plimsoll Â· ${modelId}</text>
     <text x="16" y="47" fill="#cbd5e1"
-          font-family="Arial,sans-serif" font-size="12">${price} / 1M tokens · 75/25 input/output · as of ${date}</text>
+          font-family="Arial,sans-serif" font-size="12">${price} / 1M tokens Â· 75/25 input/output Â· as of ${date}</text>
   </a>
 </svg>`
 

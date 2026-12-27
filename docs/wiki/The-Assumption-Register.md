@@ -15,7 +15,7 @@ published, we did not measure it. `derived` means computed by us from a feed, wi
 method published. `published` means a real figure from a named third party, not
 machine-fetched. `estimate` means our own judgement, and is the weakest class.
 
-Current spread across the fifteen data layers: **0 measured, 4 observed, 3 derived,
+Current spread across the sixteen data layers: **0 measured, 5 observed, 3 derived,
 6 published, 2 estimate**. Those are the counts `GET /api/sources` returns; if this
 line disagrees with it, the endpoint is right.
 
