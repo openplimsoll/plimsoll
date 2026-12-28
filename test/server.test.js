@@ -476,6 +476,36 @@ describe('/api/compare says how much of the catalogue it showed', () => {
     assert.equal(res.status, 400)
     assert.match((await res.json()).error, /unknown query parameter 'model'/)
   })
+
+  test('offset pagination reaches the whole catalogue without overlapping rows', async () => {
+    const first = await (await fetch(`${BASE}/api/compare?limit=50&offset=0`)).json()
+    const second = await (await fetch(`${BASE}/api/compare?limit=50&offset=50`)).json()
+    assert.equal(first.offset, 0)
+    assert.equal(second.offset, 50)
+    assert.equal(first.truncated, true)
+    assert.equal(second.truncated, false)
+    assert.equal(first.count + second.count, first.catalogTotal)
+    const firstIds = new Set(first.results.map((r) => r.id))
+    assert.equal(second.results.filter((r) => firstIds.has(r.id)).length, 0)
+    assert.equal((await fetch(`${BASE}/api/compare?offset=-1`)).status, 400)
+    assert.equal((await fetch(`${BASE}/api/compare?offset=1.5`)).status, 400)
+  })
+
+  test('slim compare rows agree with full /api/decide on every returned field', async () => {
+    const cmp = await (await fetch(`${BASE}/api/compare?limit=3&dailyRequests=100000&shape=agentic`)).json()
+    for (const row of cmp.results) {
+      const dec = await (await fetch(`${BASE}/api/decide?model=${encodeURIComponent(row.id)}&dailyRequests=100000&shape=agentic`)).json()
+      assert.equal(row.verdict, dec.verdict)
+      assert.equal(row.selfHostBasis, dec.selfHost.basis)
+      assert.equal(row.selfHostPer1MUSD, dec.selfHost.per1MUSD)
+      assert.equal(row.neocloudPer1MUSD, dec.neocloud.effectivePer1MUSD)
+      assert.equal(row.priceSource, dec.neocloud.source)
+      assert.equal(row.breakEvenDutyPct, dec.selfHost.breakEvenDutyPct)
+      assert.equal(row.breakEvenDuty, dec.selfHost.breakEvenDuty)
+      assert.equal(row.breakEvenTokensPerDay, dec.selfHost.breakEvenTokensPerDay)
+      assert.equal(row.paybackMonths, dec.selfHost.paybackMonths)
+    }
+  })
 })
 
 // "Which model can I afford?" — the question the per-model budget view cannot ask,
