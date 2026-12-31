@@ -29,6 +29,9 @@ import { basename, dirname, join } from 'node:path'
 import { MODELS, KV_ARCH, kvArchFor } from '../client/src/hwdata.js'
 import { CONFIDENCE_META } from '../client/src/sources.js'
 import { analyseHistory } from '../server/history.js'
+// The enumeration and the shape of the line both come from the generator, so this
+// guard and the thing it guards cannot disagree about what they are counting.
+import { COUNTS_LINE, enumerateTests } from '../scripts/sync-doc-counts.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const read = (f) => readFileSync(join(ROOT, f), 'utf8')
@@ -172,35 +175,41 @@ describe('confidence ladders name every grade', () => {
 
 // --- 4. architecture.md describes the suite that actually runs -------------
 
+// The line used to be hand-maintained, and one of its numbers was not derivable at
+// all: "430 tests" was a RUN count, so refreshing it meant running the suite and
+// retyping what it printed. Nobody does that for a diagram, so it drifted — it was
+// five short while CI was green, because this check asserted it only as a floor —
+// and it conflicted on six consecutive pull requests, two of them from first-time
+// contributors who had done nothing but add a test file.
+//
+// Both numbers are now enumerated from test/ by scripts/sync-doc-counts.mjs and both
+// are asserted exactly, so a stale line fails and names the command that fixes it.
+//
+// Nothing outside this document reads the line. An earlier version of this comment
+// said the number was load-bearing because ci.yml parsed it; ci.yml does no such
+// thing. Its count guard runs `npm test` on this branch and on the base and refuses
+// a drop, which never opens docs/architecture.md and is not a floor. The line is
+// worth checking because readers believe it, not because a job does.
 describe('architecture.md quantifies the real test job', () => {
-  const ranFiles = readdirSync(join(ROOT, 'test'))
-    .filter((f) => f.endsWith('.test.js') && f !== 'page-renders.test.js')
-
-  // Tests declared with a literal `test(`. Some are generated in loops, so this is a
-  // floor on the run count, never the exact figure — which is all that is needed: the
-  // stale documented number (139) sat below it.
-  const declared = ranFiles
-    .map((f) => (readFileSync(join(ROOT, 'test', f), 'utf8').match(/^\s*test\(/gm) || []).length)
-    .reduce((a, b) => a + b, 0)
-
-  const line = read('docs/architecture.md').match(/(\d+) tests, (\d+) files/)
+  const counts = enumerateTests(ROOT)
+  const line = read('docs/architecture.md').match(COUNTS_LINE)
 
   test('the line this check reads is still there', () => {
-    assert.ok(line, 'docs/architecture.md no longer states "N tests, N files"')
+    // Without this, an enumeration that stopped finding files would let the two
+    // assertions below agree with any document that happened to say zero.
+    assert.ok(counts.files > 0 && counts.calls > 0,
+      `the enumeration found ${counts.files} files and ${counts.calls} call sites; the checks below would mean nothing`)
+    assert.ok(line, 'docs/architecture.md no longer states "N files, N test() call sites"')
   })
 
-  // These two fail whenever the suite grows, which is intended: the number is
-  // load-bearing (ci.yml parses the same "ℹ tests N" line for its floor), and a
-  // diagram of the guards that understates them by two files is how it got to
-  // "139 assertions, 19 files" against a 151-test, 21-file run.
   test('the file count is the number of files the runner enumerates', () => {
-    assert.equal(Number(line[2]), ranFiles.length,
-      `docs/architecture.md says ${line[2]} files; run-tests.mjs enumerates ${ranFiles.length}`)
+    assert.equal(Number(line[2]), counts.files,
+      `docs/architecture.md says ${line[2]} files; test/ holds ${counts.files} — run \`npm run docs:counts\` and commit the result`)
   })
 
-  test('the test count is not below the number of tests declared', () => {
-    assert.ok(Number(line[1]) >= declared,
-      `docs/architecture.md claims ${line[1]} tests; ${declared} are declared literally in ${ranFiles.length} files — run npm test and write the count it prints`)
+  test('the call-site count is the number of test() calls in those files', () => {
+    assert.equal(Number(line[3]), counts.calls,
+      `docs/architecture.md says ${line[3]} test() call sites; test/ holds ${counts.calls} — run \`npm run docs:counts\` and commit the result`)
   })
 })
 

@@ -169,7 +169,7 @@ the same failure as one that re-derives its own *arithmetic*.
 
 ```
    every pull request
-   ├── test (node 20/22/24) ....... 430 tests, 40 files
+   ├── test (node 20/22/24) ....... 40 files, 376 test() call sites
    ├── published figures unchanged  regenerates the paper, diffs the transcript
    ├── committed data is sane ..... snapshots valid, log append-only,
    │                                offline fallback still prices the catalogue
@@ -186,6 +186,12 @@ the same failure as one that re-derives its own *arithmetic*.
    ├── paper-drift.yml ... weekly, REPORTS drift, never applies it
    └── scorecard.yml ..... weekly OpenSSF supply-chain score
 ```
+
+The test line counts files and literal `test()` call sites, not what a run prints:
+some tests are generated in loops, so the suite executes more than it declares.
+Both numbers come from `test/` alone, which is the only reason they can be checked
+without running anything — `npm run docs:counts` rewrites the line, and
+`test/doc-drift.test.js` fails if nobody did.
 
 The two that carry the most weight:
 
