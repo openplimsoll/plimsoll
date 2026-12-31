@@ -38,14 +38,14 @@ const OBS = join(ROOT, 'data', 'observations')
 
 const argv = process.argv.slice(2)
 
-if (argv.includes('--help')) {
+if (argv.includes('--help') || argv.includes('-h')) {
   console.log(`Usage: node scripts/observe.mjs [options]
 
 Record changes and daily digests from the free feeds in data/observations.
 
   --source <name>  Select token-prices, gpu-prices, or openrouter (default all three).
   --dry-run        Print observations without writing to disk.
-  --help           Show this help and exit.`)
+  -h, --help           Show this help and exit.`)
   process.exit(0)
 }
 

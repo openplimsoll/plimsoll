@@ -35,7 +35,7 @@ const argv = process.argv.slice(2)
 const DEFAULT_MAX_PRICE = 12
 const DEFAULT_MAX_MINUTES = 90
 
-if (argv.includes('--help')) {
+if (argv.includes('--help') || argv.includes('-h')) {
   console.log(`Usage: node scripts/bench-cloud.mjs [options]
 
 Find a Vast.ai host and run the tensor-parallelism benchmark.
@@ -66,7 +66,7 @@ Machine and benchmark options:
   --repo <url>                Repository to clone on the rented machine.
   --ref <git-ref>             Repository ref to check out.
   --submitter <name>          Name recorded with the result (defaults to BENCH_SUBMITTER).
-  --help                      Show this help and exit.`)
+  -h, --help                      Show this help and exit.`)
   process.exit(0)
 }
 

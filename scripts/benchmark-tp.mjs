@@ -38,7 +38,7 @@ const OUT_DIR = join(ROOT, 'data', 'benchmarks')
 // ---- arguments ---------------------------------------------------------------
 const argv = process.argv.slice(2)
 
-if (argv.includes('--help')) {
+if (argv.includes('--help') || argv.includes('-h')) {
   console.log(`Usage: node scripts/benchmark-tp.mjs [options]
 
 Measure throughput across tensor-parallel sizes and request concurrency levels.
@@ -55,7 +55,7 @@ Measure throughput across tensor-parallel sizes and request concurrency levels.
   --port <port>               Local port for the vLLM server.
   --warmup <count>            Warm-up requests for each tensor-parallel server.
   --dry-run                   Print and validate the sweep plan without running it.
-  --help                      Show this help and exit.`)
+  -h, --help                      Show this help and exit.`)
   process.exit(0)
 }
 

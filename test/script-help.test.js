@@ -22,10 +22,10 @@ const guard = 'data:text/javascript,' + encodeURIComponent(`
   syncBuiltinESMExports()
 `)
 
-function checkHelp(script, args = []) {
+function checkHelp(script, args = [], helpFlag = '--help') {
   const entry = fileURLToPath(new URL(`../scripts/${script}`, import.meta.url))
   const env = process.platform === 'win32' ? { SystemRoot: process.env.SystemRoot } : {}
-  const result = spawnSync(process.execPath, ['--import', guard, entry, ...args, '--help'], {
+  const result = spawnSync(process.execPath, ['--import', guard, entry, ...args, helpFlag], {
     encoding: 'utf8', env, timeout: 10000
   })
   assert.ifError(result.error)
@@ -43,6 +43,21 @@ for (const [script, flag] of [
 ]) {
   test(`${script} prints help without running the job`, () => {
     assert.ok(checkHelp(script).includes(flag))
+  })
+
+  // `-h` WAS NOT A SYNONYM, AND THE SCRIPT RAN.
+  //
+  // Only `--help` was recognised, and an unrecognised flag is ignored rather than
+  // refused — so `node scripts/observe.mjs -h` did not print usage, it observed,
+  // and appended to data/observations/*.jsonl. On bench-cloud.mjs it printed the
+  // banner of a script whose job is to rent a machine. `-h` is the form people try
+  // first, and the one typed by someone who does not yet know what the script does,
+  // which is exactly who the help text exists for (#27, #136).
+  //
+  // The guard above is what makes this an assertion rather than a formality: if the
+  // job starts, the first fetch or file write exits non-zero and names the call.
+  test(`${script} treats -h as --help`, () => {
+    assert.equal(checkHelp(script, [], '-h'), checkHelp(script))
   })
 }
 
