@@ -270,7 +270,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: '24'
       - run: npm ci
@@ -354,7 +354,7 @@ jobs:
           echo "No oversized additions."
 
       - name: Tests must not go down
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@v7
         with:
           node-version: '20'
       - run: npm ci
