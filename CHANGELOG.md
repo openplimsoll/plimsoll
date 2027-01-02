@@ -44,6 +44,24 @@ itself silently. The full run-by-run record is in
   on hardware failure rates, which are unaffected.
 - Scoped with a new `refresh:paper --snapshot-only`, so a finding living entirely in
   §13 does not have to restate every price-driven table to be published.
+- **Six places still said what the paper had already corrected.** None changes a
+  computed figure; each was prose that lagged the model or the paper.
+  - The README quoted a loaded range of 1.7-8.2x and bare compute of 0.15-1.8x, and
+    put Gemma 4 31B on one card. Table 1 gives 1.7× to 3.0×, 0.07× to 0.48×, and two
+    cards; 8.2 appears nowhere in the generated transcript.
+  - §12.6 and the talk abstract still carried the withdrawn workload-shape spread
+    (computed from the 6.0× upper bound §5.1 withdrew). Both now give 1.7× to 3.9×,
+    and both phrasings are held by `test/paper-consistency.test.js`, which had
+    missed them because it matched a different wording.
+  - §4's grade table still counted four layers as `measured` and one `estimate`,
+    on the definition Appendix A retired. It now reads 0 / 4 observed / 3 / 6 / 2,
+    matching Appendix A row for row.
+  - §8 said KV-cache architecture is not priced. §6 prices it, from parameters
+    published for 16 of 55 models and estimated for 39.
+  - §10 and register entry A-8 said prefix caching is absent on the self-host side.
+    §5.1 credits it to both sides; Table 1 credits it to neither.
+  - Figure 6's description said the elasticity near a riser "exceeds two". The figure
+    and its caption both print 1.76.
 
 ### The data has a memory
 

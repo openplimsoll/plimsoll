@@ -62,9 +62,10 @@ that fits the benchmark data but is not independently measured; eight GPUs
 serve roughly what one does — so a model needing four GPUs to fit costs about
 four times as much for the same tokens.
 
-Models that fit on a single card (Gemma 4 31B, Qwen3 30B-A3B) beat the neocloud
-on bare compute at around 0.5x. Models that don't (Llama 3.3 70B, gpt-oss-120b)
-lose at roughly 1.7-8.2x fully loaded, while BARE COMPUTE usually wins (0.15-1.8x)
+At the paper's published workload, all five priced models beat the neocloud on
+BARE COMPUTE, at 0.07x to 0.48x, and all five lose fully loaded, at 1.7x to 3.0x.
+Only Qwen3 30B-A3B fits a single H100; Gemma 4 31B and gpt-oss-120b need two and
+Llama 3.3 70B three
 — the gap is not the silicon, it is idle time, people and overhead. Earlier
 versions of this tool put the gap at 4-6x, then quoted the compute floor as if it
 were the cost;

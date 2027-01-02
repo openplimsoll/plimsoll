@@ -118,6 +118,17 @@ const RETRACTED = [
     say: 'Shape moves the answer by a little over twice.'
   },
   {
+    phrase: 'factor of three and a half',
+    why: 'The same withdrawn spread, as §12.6 of the paper still wrote it after §5.1 had ' +
+         'corrected it. The phrasing above did not match, so it survived.',
+    say: 'A factor of a little over two.'
+  },
+  {
+    phrase: 'moves the answer by 3.5',
+    why: 'The same withdrawn spread as a bare multiple, as the talk abstract still wrote it.',
+    say: 'Shape moves the answer from 1.7× to 3.9×.'
+  },
+  {
     phrase: 'reasoning twenty',
     why: 'Figure 5\'s caption counted the withdrawn twenty-GPU reasoning fleet. It is twelve.',
     say: 'Reasoning twelve.'

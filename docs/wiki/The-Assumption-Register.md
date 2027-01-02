@@ -153,8 +153,10 @@ default does not buy. Turning redundancy on roughly doubles the hardware line.
 
 ## A-8 · The ledger is one-sided in favour of renting
 
-Prefix caching and offline batch scheduling are absent on the self-host side, while
-the API side receives prompt caching and batch discounts. Published list prices only —
+Offline batch scheduling is absent on the self-host side, while the API side receives
+batch discounts. Prefix reuse is no longer part of this imbalance: §5.1 credits it to
+both sides at one figure, which is very likely generous to the self-hoster, and
+Table 1 credits it to neither. Published list prices only —
 negotiated rates, committed-use discounts and free tiers are excluded, **all three
 favouring the buyer.**
 
