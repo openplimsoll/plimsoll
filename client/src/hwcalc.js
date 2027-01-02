@@ -535,13 +535,18 @@ const FLEET_FIXED_POINT_PASSES = 8
 // This describes the USABLE fleet. modelEconomics multiplies it by haFactor
 // afterwards, and redundancy is a policy choice rather than a layer, so it does
 // not appear here.
-export function gpusForDemand(model, gpu, precision, peakTokPerMin, serving) {
+// A scenario multiplier changes only the fitted replica throughput, never the
+// demand, API price, VRAM capacity, or confidence grade. Default is unchanged.
+export function gpusForDemand(model, gpu, precision, peakTokPerMin, serving, throughputMultiplier = 1) {
+  if (!Number.isFinite(throughputMultiplier) || throughputMultiplier <= 0) {
+    throw new RangeError('throughputMultiplier must be finite and positive')
+  }
   const asked = { ...DEFAULT_SERVING, ...serving }.concurrency
   const fleetConcurrency = Math.max(1, Number.isFinite(asked) ? asked : DEFAULT_SERVING.concurrency)
   const sizeFor = (replicas) => {
     const concurrencyPerReplica = Math.max(1, Math.ceil(fleetConcurrency / replicas))
     const gpusPerReplica = gpusNeeded(model, gpu, precision, { ...serving, concurrency: concurrencyPerReplica })
-    const replicaTokMin = aggTokPerSec(model, gpu, precision, gpusPerReplica) * 60
+    const replicaTokMin = aggTokPerSec(model, gpu, precision, gpusPerReplica) * 60 * throughputMultiplier
     const needed = replicaTokMin > 0
       ? Math.max(1, Math.ceil(peakTokPerMin / replicaTokMin))
       : 1
@@ -633,7 +638,7 @@ export function modelEconomics(model, gpu, precision, opts) {
     // hit rate depends on surviving eviction, on cache-aware routing back to the
     // replica holding the prefix, and on caches outliving autoscaling churn — all of
     // which a large fleet does better than two replicas. See the paper, §5.1.
-    prefixReuse = 0
+    prefixReuse = 0, throughputMultiplier = 1
   } = opts
   const serving = { ctxTokens, concurrency }
 
@@ -646,7 +651,7 @@ export function modelEconomics(model, gpu, precision, opts) {
   const peakWorkPerMin = peakTokPerMin * workFactor
   const { numGpus: usableGpus, floorVram, replicas, gpusPerReplica, replicaTokMin,
           concurrencyPerReplica, binding } =
-    gpusForDemand(model, gpu, precision, peakWorkPerMin, serving)
+    gpusForDemand(model, gpu, precision, peakWorkPerMin, serving, throughputMultiplier)
   // VRAM is a per-REPLICA figure, so it has to describe the replica the fleet was
   // actually sized from — the one holding its share of the concurrency, not all of
   // it. Reporting the fleet-concurrency footprint here would print a VRAM number

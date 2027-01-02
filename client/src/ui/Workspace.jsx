@@ -6,7 +6,7 @@ export function ThroughputBadge() {
   return (
     <span
       className={`confbadge ${THROUGHPUT_META.confidence}`}
-      title={THROUGHPUT_META.note}
+      title={isMeasured ? THROUGHPUT_META.note : THROUGHPUT_META.note + ' No universal calibrated cost interval is available; see docs/throughput-uncertainty.md.'}
     >
       {isMeasured ? 'measured' : 'fitted'}
     </span>
