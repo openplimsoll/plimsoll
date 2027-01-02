@@ -232,7 +232,10 @@ function resolveWorkload(q, shape = shapeFor(q)) {
 }
 
 // One model's full decision at a given workload.
-export function computeDecision(q, feed, gpuFeed, orSnap, { validate = true } = {}) {
+// `slim` skips frontierAPI, secondSource and caveat assembly for callers like
+// /api/compare that discard them; `cache` lets batch callers resolve the model
+// catalogue, GPU list and OpenRouter precision map once per request.
+export function computeDecision(q, feed, gpuFeed, orSnap, { validate = true, slim = false, cache = null } = {}) {
   if (validate) {
     const bad = validateParams(q, DECIDE_PARAMS)
     if (bad) return bad
@@ -248,17 +251,19 @@ export function computeDecision(q, feed, gpuFeed, orSnap, { validate = true } = 
   const sovereign = q.sovereign != null && parseBool(q.sovereign) === true
   const modeReq = q.mode || 'auto' // 'rent' | 'own' | 'auto'
 
-  const priced = pricedModels(feed)
+  const priced = cache?.priced || pricedModels(feed)
   const m = priced.find((x) => x.id === modelId)
   if (!m) return { error: `unknown model '${modelId}'`, availableModels: priced.map((x) => x.id), status: 400 }
   // Default to the precision this model's weights were RELEASED in, not fp16.
   // Scoring a model at a precision it never shipped in penalises exactly the
   // quantisation-aware work that gets it under a VRAM boundary — and VRAM fit is
   // the thing this whole API argues decides the answer. Callers can override.
-  const nat = servingPrecisionFor(m, servingPrecisionMap(orSnap)[m.id])
+  const precisionMap = cache?.precisionMap || servingPrecisionMap(orSnap)
+  const nat = servingPrecisionFor(m, precisionMap[m.id])
   const precision = q.precision || nat.id
   if (!PRECISIONS.some((p) => p.id === precision)) return { error: `unknown precision '${precision}'`, availablePrecisions: PRECISIONS.map((p) => p.id), status: 400 }
-  const g = pricedGpus(gpuFeed).find((x) => x.id === gpuId)
+  const gpusList = cache?.gpus || pricedGpus(gpuFeed)
+  const g = gpusList.find((x) => x.id === gpuId)
   if (!g) return { error: `unknown gpu '${gpuId}'`, availableGpus: GPUS.map((x) => x.id), status: 400 }
 
   // THE SERVING SHAPE HAS TO BE PASSED. Without it this endpoint fell back to
@@ -328,7 +333,8 @@ export function computeDecision(q, feed, gpuFeed, orSnap, { validate = true } = 
 
   // What the SAME workload would cost on a frontier closed API — the baseline a
   // team is really choosing against when they consider self-hosting an open model.
-  const frontier = frontierModels(feed).map((f) => {
+  // Skipped on slim calls (/api/compare discards frontierAPI, secondSource, caveats).
+  const frontier = slim ? null : frontierModels(feed).map((f) => {
     const fp = apiPricing(f.price, { monthlyTokens: e.monthlyTokens, outputShare, cacheHitPct, batchPct })
     return {
       id: f.id, label: f.label, org: f.org, tier: f.tier,
@@ -338,6 +344,7 @@ export function computeDecision(q, feed, gpuFeed, orSnap, { validate = true } = 
       feedKey: f.price.keys[0]
     }
   })
+  const secondSource = slim ? null : crossCheck(m.id, m.price.in, orSnap)
 
   return {
     model: { id: m.id, label: m.label, params: m.params, active: m.active, license: m.license, commercial: m.commercial, modality: m.modality, contextK: m.ctx, cutoff: m.cutoff, org: m.org, country: m.country },
@@ -443,12 +450,12 @@ export function computeDecision(q, feed, gpuFeed, orSnap, { validate = true } = 
     // the self-host precision you picked is compared like for like. It carries its
     // own `asOf`/`ageDays`/`stale`, because it is a different feed on a different
     // cadence from the one `pricesAsOf` below dates.
-    secondSource: crossCheck(m.id, m.price.in, orSnap),
+    secondSource,
     // Dates the LiteLLM feed, which priced `neocloud` above — and nothing else in
     // this payload. One date held over two feeds of different vintages is the §3
     // failure of docs/architecture.md, and `secondSource` is a second vintage.
     pricesAsOf: feed?.asOf || null,
-    caveats: [
+    caveats: slim ? [] : [
       'Throughput (tokens/sec) is fitted to third-party vLLM serving benchmarks at batch 256, not measured in-house; it has no batch-size or context-length term.',
       DECLINE_CAVEAT,
       'Different models use different tokenizers, so token-based price comparisons across models are approximate.',
@@ -465,14 +472,13 @@ export function computeDecision(q, feed, gpuFeed, orSnap, { validate = true } = 
       batchPct > 0 ? 'Batch discount modeled as a flat 50% (the rate OpenAI, Anthropic and Gemini all charge); batch trades latency for price.' : null,
       cacheHitPct > 0 ? 'Cache savings apply to INPUT tokens only, and ignore cache-write premiums and TTL expiry.' : null,
       (() => {
-        const cc = crossCheck(m.id, m.price.in, orSnap)
-        if (!cc) return null
+        if (!secondSource) return null
         const bits = []
-        if (cc.agrees === false) bits.push(cc.note)
-        if (cc.quantization?.mixed) {
-          bits.push(`Providers serve ${m.label} at ${cc.quantization.distinctPrecisions} different precisions (${Object.keys(cc.quantization.byPrecision).filter((k) => k !== 'unknown').join(', ')}). You selected ${precision} for self-hosting, so the API median is NOT a like-for-like comparison — a cheap listing may be a heavily quantized one.`)
+        if (secondSource.agrees === false) bits.push(secondSource.note)
+        if (secondSource.quantization?.mixed) {
+          bits.push(`Providers serve ${m.label} at ${secondSource.quantization.distinctPrecisions} different precisions (${Object.keys(secondSource.quantization.byPrecision).filter((k) => k !== 'unknown').join(', ')}). You selected ${precision} for self-hosting, so the API median is NOT a like-for-like comparison — a cheap listing may be a heavily quantized one.`)
         }
-        if (cc.uptime && cc.uptime.min < 95) bits.push(`Observed provider uptime on this model ranges ${cc.uptime.min}%-${cc.uptime.max}%. The API side of this comparison assumes availability; the cheapest provider is not always the reliable one.`)
+        if (secondSource.uptime && secondSource.uptime.min < 95) bits.push(`Observed provider uptime on this model ranges ${secondSource.uptime.min}%-${secondSource.uptime.max}%. The API side of this comparison assumes availability; the cheapest provider is not always the reliable one.`)
         return bits.length ? bits.join(' ') : null
       })(),
       m.commercial ? null : `${m.label} is non-commercial (${m.license}) — a paid license is required to self-host it in a product.`
@@ -667,19 +673,41 @@ export function computeAffordable(q, feed, gpuFeed, orSnap) {
   }
 }
 
-// Compare the first N models at one workload (drives the top-10 view).
+// Compare a paginated slice of models at one workload (drives the top-10 view).
 export function computeCompare(q, feed, gpuFeed, orSnap) {
   // `model` is set per row here, so accepting it would be a lie about what happens
-  // to it. `limit` is this endpoint's own.
+  // to it. `limit` and `offset` are this endpoint's own.
   const { model: _ignored, ...rest } = DECIDE_PARAMS
-  const bad = validateParams(q, { ...rest, limit: { kind: 'number', min: 1, max: 50, note: 'rows to return, 1-50' } })
+  const bad = validateParams(q, {
+    ...rest,
+    limit: { kind: 'number', min: 1, max: 50, note: 'rows to return, 1-50' },
+    offset: { kind: 'number', min: 0, max: 1000, note: 'integer rows to skip for pagination, default 0' }
+  })
   if (bad) return bad
 
+  const offset = q.offset != null ? +q.offset : 0
+  if (!Number.isInteger(offset)) {
+    return {
+      error: `'offset' must be an integer, got '${q.offset}'`,
+      expects: 'non-negative integer row offset',
+      status: 400
+    }
+  }
+
+  // Resolve catalogue, GPU pricing, and OpenRouter precision map once per request
+  // rather than rebuilding all three for every row, and pass slim:true so
+  // frontierAPI, secondSource and caveats are never computed only to be dropped.
   const priced = pricedModels(feed)
+  const cache = {
+    priced,
+    gpus: pricedGpus(gpuFeed),
+    precisionMap: servingPrecisionMap(orSnap)
+  }
   const limit = Math.min(+q.limit || 10, 50)
-  const results = priced.slice(0, limit).map((m) => {
-    // Already validated above; re-validating per row would reject `limit`.
-    const d = computeDecision({ ...q, model: m.id }, feed, gpuFeed, orSnap, { validate: false })
+  const results = priced.slice(offset, offset + limit).map((m) => {
+    // Already validated above; re-validating per row would reject `limit`/`offset`.
+    const d = computeDecision({ ...q, model: m.id }, feed, gpuFeed, orSnap, { validate: false, slim: true, cache })
+    if (d.error) return d
     return {
       id: m.id, label: m.label, verdict: d.verdict, selfHostBasis: d.selfHost.basis,
       selfHostPer1MUSD: d.selfHost.per1MUSD,
@@ -691,20 +719,30 @@ export function computeCompare(q, feed, gpuFeed, orSnap) {
       paybackMonths: d.selfHost.paybackMonths
     }
   })
+  const firstErr = results.find((r) => r && r.error)
+  if (firstErr) return firstErr
   const w = resolveWorkload(q)
+  const truncated = offset + results.length < priced.length
+  const windowCaveat = results.length === 0 && offset > 0
+    ? `Offset ${offset} is past the end of the ${priced.length}-model catalogue; returned 0 rows.`
+    : offset > 0
+      ? `Showing models ${offset + 1}-${offset + results.length} of ${priced.length} (limit ${limit}, offset ${offset}).`
+      : truncated
+        ? `Showing ${results.length} of ${priced.length} models. Pass offset=${offset + results.length} to page through the rest (max 50 rows per call).`
+        : null
   return {
     workload: {
       peakTokPerMin: Math.round(w.peakTokPerMin), dutyPct: round(w.dutyPct),
       outputShare: round(w.outputShare), statedAs: w.stated,
       precision: q.precision || 'per-model serving precision (see each row)'
     },
-    // `count` is what was returned; `catalogTotal`/`truncated` say whether that is
-    // everything. Without them "compare all models" returns 50 of 55 and reads as
-    // complete.
+    // `count` is what was returned; `catalogTotal`/`offset`/`truncated` say where
+    // this page sits in the catalogue and whether more rows remain.
     count: results.length,
     catalogTotal: priced.length,
     limit,
-    truncated: results.length < priced.length,
+    offset,
+    truncated,
     results,
     pricesAsOf: feed?.asOf || null,
     // /api/decide carries its caveats and this endpoint carried none, while
@@ -712,9 +750,7 @@ export function computeCompare(q, feed, gpuFeed, orSnap) {
     caveats: [
       'selfHostPer1MUSD and breakEvenTokensPerDay are both throughput-derived. Throughput is graded `published` (fitted to third-party vLLM benchmarks at batch 256, no batch-size or context-length term) — see /api/sources.',
       'breakEvenDuty is a 0-1 fraction and is deprecated; breakEvenDutyPct is on the same 0-100 scale as the dutyPct input.',
-      results.length < priced.length
-        ? `Showing ${results.length} of ${priced.length} models. This endpoint caps at 50 rows; call /api/decide per model for the rest.`
-        : null
+      windowCaveat
     ].filter(Boolean)
   }
 }
@@ -862,7 +898,7 @@ export const API_INDEX = {
     'GET /api/decide': `Verdict + full TCO for one model. Workload EITHER as dailyRequests + avgTokensIn + avgTokensOut + peakiness, OR as peakTokPerMin + dutyPct + outputShare. avgTokensIn, avgTokensOut and peakiness default to the selected shape's own profile, so shape is a traffic profile and not just a context length. Also: model, precision, gpu, mode(rent|own|auto), sovereign(${BOOL_TRUE.join('|')} / ${BOOL_FALSE.join('|')}), cacheHitPct, batchPct. Break-even comes back as breakEvenDutyPct (0-100, same scale as dutyPct); breakEvenDuty is the deprecated 0-1 form. selfHost.fleetCeilingPerDay is what the fleet can serve; breakEvenTokensPerDay is a cost crossover and not a capacity. selfHost.boundBy says which layer chose the fleet — 'vram' (one replica, sized to fit), 'throughput' (several replicas, sized by the fitted throughput model) or 'demand' (one replica on one card). On a VRAM floor a better-than-modelled throughput cannot shrink the fleet, so an error in that layer is one-sided there and two-sided above it.`,
     'GET /api/affordable': 'Which model can I afford? Walks the catalogue at one workload and one budget and returns, per model, the cheapest reachable option — or what it would take. Ranks the whole catalogue unless limit says otherwise, and says so via truncated + catalogueTotal; `truncated` means a cap was in play, and `unpriceable` counts models that were in scope and could not be priced. Takes every /api/decide param plus capitalNow, monthlyBudget, horizonMonths and limit.',
     'GET /api/budget': 'The inverse question: given capitalNow + monthlyBudget + horizonMonths, which options are actually reachable, which is cheapest over the horizon, and which is cheaper but unaffordable. Takes every /api/decide param plus those three. Owning needs its capex on day one; an amortised monthly figure hides that, so owning is charged as upfrontUSD plus a running monthlyUSD that excludes the amortisation. servesPerDay is physical capacity for the two self-host options and what the monthly budget buys for the metered one.',
-    'GET /api/compare': 'Compare the first N models at a workload. Query: limit (1-50), plus any /api/decide workload param except model. Caps at 50 rows and says so via truncated + catalogTotal.',
+    'GET /api/compare': 'Compare a slice of models at a workload. Query: limit (1-50), offset (integer, default 0), plus any /api/decide workload param except model. Uses slim row computation and reports offset + truncated + catalogTotal so the entire catalogue is reachable.',
     'GET /api/models': 'The full model catalog with dimensions (size, context, license, modality, cutoff) and live input/output pricing with provider spread. Count is in the response, not in this description — it changes.',
     'GET /api/history': 'Price history reconstructed from the price feed\'s own git history: fixedBasket (the same models over time) and cheapestAvailable (includes new entrants). Call this instead of repeating "~10x/year", which the data does not support.',
     'GET /api/openrouter': 'OpenRouter connector: snapshot freshness, provider jurisdictions (HQ + datacenters), and which models are served at more than one precision.',
