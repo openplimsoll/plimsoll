@@ -75,7 +75,7 @@ const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" wid
   <desc id="f2d">Self-host cost per million tokens plotted against resident context. The curve is a
   staircase: flat runs where additional context is free, separated by vertical risers where the fleet
   gains a GPU per replica. Two operating points are marked — one mid-step where the elasticity of
-  context is zero, one near a riser where it exceeds two.</desc>
+  context is zero, one near a riser where it is 1.76.</desc>
   <rect width="${W}" height="${H}" fill="#ffffff"/>
 
   <text x="${L}" y="34" font-size="15" font-weight="700" fill="#1d1d1f">Cost is piecewise constant in resident context</text>
